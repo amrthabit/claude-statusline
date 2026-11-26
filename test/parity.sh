@@ -24,6 +24,9 @@ normalize() {
   sed -E "s/[0-9]+°C/N°C/g; s/[0-9]+(${ESC}\[0m)\$/N\1/"
 }
 
+# LABEL: usage-runway: the cases carry made-up limits; keep the real claude-usage.txt the hook reads
+U="${XDG_RUNTIME_DIR:-/dev/shm}/claude-usage.txt"; cp -p "$U" "$U.parity" 2>/dev/null || true
+trap 'if [ -f "$U.parity" ]; then mv -f "$U.parity" "$U"; else rm -f "$U"; fi' EXIT
 python3 test/gen_inputs.py test/inputs >/dev/null
 
 # cold state for every case, both formats
