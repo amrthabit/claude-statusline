@@ -684,6 +684,32 @@ def main():
             cstr += c(human_tok(size), DIM)
         mid.append(cstr)
 
+    # LABEL: usage-runway: the limits only reach the statusline; leave them for the prompt-context hook (C: usage_dump)
+    lines = ""
+    for node in ("five_hour", "seven_day"):
+        used = dig(data, "rate_limits", node, "used_percentage")
+        if used is None:
+            used = dig(data, "rate_limits", node, "usedPercentage")
+        if isinstance(used, (int, float)):
+            reset = dig(data, "rate_limits", node, "resets_at")
+            if reset is None:
+                reset = dig(data, "rate_limits", node, "resetsAt")
+            left = parse_reset(reset)
+            lines += f"{node} {used:.1f} {(time.time() + left) if left is not None else 0:.0f}\n"
+    if lines:
+        upath = os.path.join(state_dir(), "claude-usage.txt")
+        try:
+            old = open(upath).read()
+        except OSError:
+            old = None
+        if old != lines:
+            try:
+                with open(upath + ".tmp", "w") as f:
+                    f.write(lines)
+                os.replace(upath + ".tmp", upath)
+            except OSError:
+                pass
+
     def usage_seg(node, glyph):
         used = dig(data, "rate_limits", node, "used_percentage")
         if used is None:

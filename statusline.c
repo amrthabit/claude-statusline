@@ -1229,6 +1229,44 @@ static size_t read_stdin_raw(void) {
 }
 
 /* usage segment: N%<reset>, % colored by use_color, reset dim, no space. */
+/* LABEL: usage-runway. The weekly/5-hour limits only reach the statusline, never hooks: leave them in tmpfs
+ * (claude-usage.txt: "<node> <used%> <reset epoch>" per line) for the prompt-context hook, which tells Claude
+ * when the week has runway to spend (owner, 2026-11-26: "it doesn't carry over"). Written only when changed. */
+static void usage_dump(const char *rl) {
+    char buf[160]; int len = 0;
+    const char *nodes[2] = {"five_hour", "seven_day"};
+    for (int i = 0; i < 2; i++) {
+        const char *o = jget(rl, nodes[i]);
+        const char *used = jget(o, "used_percentage");
+        if (!used) used = jget(o, "usedPercentage");
+        double uv;
+        if (!jnum(used, &uv)) continue;
+        const char *reset = jget(o, "resets_at");
+        if (!reset) reset = jget(o, "resetsAt");
+        double left = parse_reset(reset);
+        len += snprintf(buf + len, sizeof buf - (size_t)len, "%s %.1f %.0f\n", nodes[i], uv,
+                        isnan(left) ? 0.0 : (double)time(NULL) + left);
+        if ((size_t)len >= sizeof buf) return;
+    }
+    if (!len) return;
+    char path[600], tmp[640], old[160];
+    state_dir(path, sizeof path);
+    snprintf(path + strlen(path), sizeof path - strlen(path), "/claude-usage.txt");
+    int fd = open(path, O_RDONLY);
+    if (fd >= 0) {
+        ssize_t n = read(fd, old, sizeof old);
+        close(fd);
+        if (n == len && memcmp(old, buf, (size_t)len) == 0) return;
+    }
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    fd = open(tmp, O_CREAT | O_EXCL | O_WRONLY, 0600);
+    if (fd < 0) { unlink(tmp); fd = open(tmp, O_CREAT | O_EXCL | O_WRONLY, 0600); }
+    if (fd < 0) return;
+    bool ok = write(fd, buf, (size_t)len) == len;
+    close(fd);
+    if (ok) rename(tmp, path); else unlink(tmp);
+}
+
 static bool usage_seg(const char *rl, const char *node, const char *glyph, SB *dst) {
     const char *o = jget(rl, node);
     const char *used = jget(o, "used_percentage");
@@ -1391,6 +1429,7 @@ int main(void) {
     }
 
     const char *rl = jget(root, "rate_limits");
+    usage_dump(rl);
     SB seg = {0};
     if (usage_seg(rl, "five_hour", G->t5h, &seg)) {
         sb_raw(&mid, " %s", seg.buf);
