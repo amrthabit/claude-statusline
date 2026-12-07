@@ -1508,7 +1508,13 @@ int main(void) {
     bool ssh_open = false;                  /* LABEL: ssh-in */
     char ssh_from[200] = "";
     int ssh_n = ssh_in_count(&ssh_open, ssh_from, sizeof ssh_from);
-    if (ssh_open) { SYS_SEP(); sb_c(&sys_, ssh_n ? RED : YLW, "%s", G->shield); }
+    if (ssh_open) {                         /* hover says why that color */
+        SYS_SEP();
+        if (ssh_n) sb_raw(&sys_, "\033]8;;red:ssh-connected-from-%s\033\\", ssh_from);
+        else sb_raw(&sys_, "\033]8;;amber:ssh-open-on-port-22,nobody-connected\033\\");
+        sb_c(&sys_, ssh_n ? RED : YLW, "%s", G->shield);
+        sb_raw(&sys_, "\033]8;;\033\\");
+    }
 
     int bpct; bool bchg;
     if (read_battery(rates.bat, sizeof rates.bat, &bpct, &bchg)) {

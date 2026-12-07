@@ -779,7 +779,9 @@ def main():
     ssh_from, ssh_open = ssh_in()
     ssh_n = len(ssh_from)              # LABEL: ssh-in
     if ssh_open:
-        sysparts.append(c(G["shield"], RED if ssh_n else YLW))
+        why = (f"red:ssh-connected-from-{','.join(ssh_from)}" if ssh_n
+               else "amber:ssh-open-on-port-22,nobody-connected")  # hover text
+        sysparts.append(f"\033]8;;{why}\033\\" + c(G["shield"], RED if ssh_n else YLW) + "\033]8;;\033\\")
 
     bat_pct, bat_chg = read_battery()
     if bat_pct is not None:
