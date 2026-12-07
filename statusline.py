@@ -629,17 +629,6 @@ def services_segment():
     return " ".join(parts)
 
 # ----------------------------------------------------------------- main ----
-def claude_pid():
-    # Claude's pid, the number in its cbus box: our parent, or the shell's
-    # parent if Claude ran us through sh -c.
-    p = os.getppid()
-    try:
-        if open(f"/proc/{p}/comm").read() in ("sh\n", "bash\n", "dash\n"):
-            p = int(open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split()[1])
-    except (OSError, ValueError, IndexError):
-        pass
-    return p
-
 def ssh_in():
     # LABEL: ssh-in - (peer addresses connected to local port 22, is it listening)
     peers, listening = [], False
@@ -659,6 +648,11 @@ def ssh_in():
                 ip = socket.inet_ntop(socket.AF_INET if len(raw) == 4 else socket.AF_INET6, raw)
                 peers.append(ip.removeprefix("::ffff:"))
     return peers, listening
+
+def utc_link(text):
+    # hovering the local clock or date shows UTC (OSC 8)
+    utc = time.strftime("%-d%b%H:%MZ", time.gmtime())
+    return f"\033]8;;utc:{utc}\033\\" + c(text, DIM) + "\033]8;;\033\\"
 
 def main():
     raw = sys.stdin.read()
@@ -855,16 +849,14 @@ def main():
                         c(G["net"], DIM) + ICON_SEP +
                         c(f"↑{human(txb)}", rate_color(txb)))
 
-    sysparts.append(c(G["sessions"], DIM) + ICON_SEP +
+    sysparts.append(utc_link(time.strftime("%-d%b")) + " " +
+                    c(G["sessions"], DIM) + ICON_SEP +
                     c(f"{sessions}", DIM))
 
     if sysparts:
         segs.append(" ".join(sysparts))
 
-    # UTC date and Claude's pid lead the line (owner, 2026-10-25)
-    local = time.strftime("%-d%b%H:%M-%Z", time.localtime())  # hover shows it in local time
-    date = f"\033]8;;local:{local}\033\\" + c(time.strftime("%-d%b%H:%MZ", time.gmtime()), DIM) + "\033]8;;\033\\"
-    segs.insert(0, date + " " + c(str(claude_pid()), DIM))
+    segs.insert(0, utc_link(time.strftime("%H:%M:%S")))
     # LABEL: ssh-in, first when any
     if ssh_n:
         link = f"\033]8;;ssh-from:{','.join(ssh_from)}\033\\"  # OSC 8: hover shows who
