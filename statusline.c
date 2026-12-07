@@ -81,7 +81,7 @@ static const char *HOME = "";
 /* Glyphs (Nerd Font v3), with plain-text fallbacks. Selected at runtime. */
 typedef struct {
     const char *launch, *cur, *model, *ctx, *t5h, *t7d,
-               *ram, *cpu, *disk, *io, *net, *arrow, *bat, *sessions;
+               *ram, *cpu, *disk, *io, *net, *arrow, *bat, *sessions, *ssh;
 } Glyphs;
 static const Glyphs G_NERD = {
     .launch   = "",              /* (no icon)      */
@@ -98,12 +98,13 @@ static const Glyphs G_NERD = {
     .arrow    = u8"",      /* fa angle-right */
     .bat      = "",              /* chosen by level, see bat_glyph */
     .sessions = u8"\U000F000E",  /* md account-multiple */
+    .ssh      = u8"\U000F08A9",  /* md console-network */
 };
 static const Glyphs G_PLAIN = {
     .launch = "L", .cur = "D", .model = "M", .ctx = "ctx",
     .t5h = "5h", .t7d = "7d", .ram = "RAM", .cpu = "CPU",
     .disk = "DSK", .io = "IO", .net = "NET", .arrow = ">", .bat = "BAT",
-    .sessions = "SES",
+    .sessions = "SES", .ssh = "SSH",
 };
 static const Glyphs *G = &G_NERD;
 
@@ -507,6 +508,22 @@ static int rdfirst(const char *path, char *buf, size_t cap) { /* one read() */
     if (n < 0) n = 0;
     buf[n] = 0;
     return (int)n;
+}
+/* LABEL: ssh-in - established connections to local port 22 (state 01), so
+ * tunnels, scp and rsync count too; a multiplexed connection counts once.  */
+static int ssh_in_count(void) {
+    static const char *files[] = { "/proc/net/tcp", "/proc/net/tcp6" };
+    static char b[1 << 18];
+    int n = 0;
+    for (int i = 0; i < 2; i++) {
+        if (rdfile(files[i], b, sizeof b) <= 0) continue;
+        for (const char *p = b; (p = strchr(p, '\n')) != NULL; ) {
+            unsigned port, state;
+            if (sscanf(++p, " %*d: %*[0-9A-F]:%x %*[0-9A-F]:%*x %x", &port, &state) == 2 &&
+                port == 22 && state == 1) n++;
+        }
+    }
+    return n;
 }
 /* Claude's pid, the number in its cbus box: our parent, or the shell's
  * parent if Claude ran us through sh -c.                                  */
@@ -1588,6 +1605,11 @@ int main(void) {
      * no stdout stdio (avoids its lazy-init ioctl/fcntl and writev)         */
     static const char SEG_SEP[] = " " DIM u8"│" RST " ";
     SB out = {0};
+    int ssh_n = ssh_in_count();             /* LABEL: ssh-in, first when any */
+    if (ssh_n) {
+        sb_c(&out, YLW, "%s%s%d", G->ssh, NERD ? "" : " ", ssh_n);
+        sb_cat(&out, SEG_SEP, sizeof SEG_SEP - 1);
+    }
     {   /* UTC date and Claude's pid lead the line (owner, 2026-10-25) */
         time_t tt = time(NULL);
         struct tm tmv;
