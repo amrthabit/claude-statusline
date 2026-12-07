@@ -102,3 +102,11 @@ git config core.hooksPath githooks
 - `statusline.c`: the entire implementation
 - `statusline.py`: Python reference; `test/parity.sh` diffs the two byte-for-byte
 - `scripts/preview.sh`, `githooks/pre-commit`: local preview + profiling, no CI service
+
+## SSH segments
+
+- Console icon and count, first on the line, only while someone is connected to port 22. Hover shows from where.
+- Shield before the battery: amber while SSH listens, red while someone is connected, grey and crossed out when
+  `sshd` is installed but off. Hover says why.
+- Ctrl+click the shield to toggle SSH. Run `scripts/ssh-toggle --install` once (needs passwordless sudo and zenity).
+  Turning off cuts live connections; turning on asks first.
