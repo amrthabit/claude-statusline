@@ -1645,8 +1645,14 @@ int main(void) {
         time_t tt = time(NULL);
         struct tm tmv;
         char dtbuf[32];
-        if (gmtime_r(&tt, &tmv) && strftime(dtbuf, sizeof dtbuf, "%-d%b%H:%MZ", &tmv))
+        if (gmtime_r(&tt, &tmv) && strftime(dtbuf, sizeof dtbuf, "%-d%b%H:%MZ", &tmv)) {
+            struct tm loc;                      /* hover shows it in local time */
+            char lbuf[48] = "";
+            if (localtime_r(&tt, &loc)) strftime(lbuf, sizeof lbuf, "%-d%b%H:%M-%Z", &loc);
+            sb_raw(&out, "\033]8;;local:%s\033\\", lbuf);
             sb_c(&out, DIM, "%s", dtbuf);
+            sb_raw(&out, "\033]8;;\033\\");
+        }
         sb_raw(&out, " ");
         sb_c(&out, DIM, "%d", claude_pid());
         sb_cat(&out, SEG_SEP, sizeof SEG_SEP - 1);
