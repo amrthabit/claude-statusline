@@ -771,7 +771,7 @@ def main():
 
     ssh_n, ssh_open = ssh_in()              # LABEL: ssh-in
     if ssh_open:
-        sysparts.append(c(G["shield"], YLW))
+        sysparts.append(c(G["shield"], RED if ssh_n else YLW))
 
     bat_pct, bat_chg = read_battery()
     if bat_pct is not None:
