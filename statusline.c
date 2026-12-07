@@ -566,6 +566,19 @@ static int claude_pid(void) {
     }
     return p;
 }
+/* This host's address on the default route: connecting a UDP socket picks
+ * the source address and sends nothing. Empty when offline.               */
+static void local_ip(char *dst, size_t cap) {
+    struct sockaddr_in to = { .sin_family = AF_INET, .sin_port = htons(9) }, me;
+    socklen_t len = sizeof me;
+    inet_pton(AF_INET, "192.0.2.1", &to.sin_addr);
+    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    if (fd < 0) return;
+    if (!connect(fd, (struct sockaddr *)&to, sizeof to) &&
+        !getsockname(fd, (struct sockaddr *)&me, &len))
+        inet_ntop(AF_INET, &me.sin_addr, dst, cap);
+    close(fd);
+}
 static const char *next_line(const char *p) {
     p = strchr(p, '\n');
     return p ? p + 1 : NULL;
@@ -1408,7 +1421,9 @@ int main(void) {
     /* --- dirs --- */
     char userhost[288];
     if (get_user_host(userhost, sizeof userhost)) {
-        sb_raw(&dirs, "\033]8;;session-pid:%d\033\\", claude_pid());   /* hover */
+        char ip[INET_ADDRSTRLEN] = "";
+        local_ip(ip, sizeof ip);
+        sb_raw(&dirs, "\033]8;;ip:%s,session-pid:%d\033\\", ip, claude_pid());   /* hover */
         sb_c(&dirs, load_accent(), "%s", userhost);
         sb_raw(&dirs, "\033]8;;\033\\");
         sb_c(&dirs, load_accent(), ":");

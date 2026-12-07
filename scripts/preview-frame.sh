@@ -36,6 +36,7 @@ printf '  '
 # gray, not bright white), and dim becomes the exact gray instead of the
 # renderer's own darker 50%.
 cat docs/preview-input.json | ./statusline-bin \
+    | sed $'s/\033\\]8;;[^\033]*\033\\\\//g' \
     | sed $'s/\033\\[2m/\033[38;2;153;153;153m/g; s/\033\\[0m/\033[0m\033[38;2;153;153;153m/g; s/\xe2\x94\x82/\xe2\x94\x83/g'
 GRY=$'\033[38;2;153;153;153m'
 printf '\n  %s\xe2\x8f\xb5\xe2\x8f\xb5 accept edits on%s %s(shift+tab to cycle)%s' \

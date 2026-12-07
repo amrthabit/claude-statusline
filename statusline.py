@@ -665,6 +665,15 @@ def claude_pid():
         pass
     return p
 
+def local_ip():
+    # address on the default route; a UDP connect sends nothing. Empty when offline.
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))
+            return s.getsockname()[0]
+    except OSError:
+        return ""
+
 def main():
     raw = sys.stdin.read()
     try:
@@ -676,7 +685,7 @@ def main():
 
     # --- dirs ---
     userhost = get_user_host()
-    prefix = (f"\033]8;;session-pid:{claude_pid()}\033\\" + c(userhost, load_accent())
+    prefix = (f"\033]8;;ip:{local_ip()},session-pid:{claude_pid()}\033\\" + c(userhost, load_accent())
               + "\033]8;;\033\\" + c(":", load_accent())) if userhost else ""  # hover: pid
 
     current = dig(data, "workspace", "current_dir") or data.get("cwd") or os.getcwd()
