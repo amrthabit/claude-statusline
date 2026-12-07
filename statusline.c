@@ -551,6 +551,21 @@ static void utc_link(SB *s, time_t tt) {
     if (gmtime_r(&tt, &u)) strftime(b, sizeof b, "%-d%b%H:%MZ", &u);
     sb_raw(s, "\033]8;;utc:%s\033\\", b);
 }
+/* Claude's pid, the number in its cbus box: our parent, or the shell's
+ * parent if Claude ran us through sh -c.                                  */
+static int claude_pid(void) {
+    int p = (int)getppid();
+    char path[40], b[256];
+    snprintf(path, sizeof path, "/proc/%d/comm", p);
+    if (rdfirst(path, b, sizeof b) > 0 &&
+        (!strcmp(b, "sh\n") || !strcmp(b, "bash\n") || !strcmp(b, "dash\n"))) {
+        snprintf(path, sizeof path, "/proc/%d/stat", p);
+        const char *r = rdfirst(path, b, sizeof b) > 0 ? strrchr(b, ')') : NULL;
+        int pp;
+        if (r && sscanf(r, ") %*c %d", &pp) == 1) p = pp;
+    }
+    return p;
+}
 static const char *next_line(const char *p) {
     p = strchr(p, '\n');
     return p ? p + 1 : NULL;
@@ -1392,8 +1407,11 @@ int main(void) {
 
     /* --- dirs --- */
     char userhost[288];
-    if (get_user_host(userhost, sizeof userhost))
+    if (get_user_host(userhost, sizeof userhost)) {
+        sb_raw(&dirs, "\033]8;;session-pid:%d\033\\", claude_pid());   /* hover */
         sb_c(&dirs, load_accent(), "%s:", userhost);
+        sb_raw(&dirs, "\033]8;;\033\\");
+    }
 
     const char *ws = jget(root, "workspace");
     char curbuf[2048], launchbuf[2048], cwdbuf[1024];

@@ -654,6 +654,17 @@ def utc_link(text):
     utc = time.strftime("%-d%b%H:%MZ", time.gmtime())
     return f"\033]8;;utc:{utc}\033\\" + c(text, DIM) + "\033]8;;\033\\"
 
+def claude_pid():
+    # Claude's pid, the number in its cbus box: our parent, or the shell's
+    # parent if Claude ran us through sh -c.
+    p = os.getppid()
+    try:
+        if open(f"/proc/{p}/comm").read() in ("sh\n", "bash\n", "dash\n"):
+            p = int(open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split()[1])
+    except (OSError, ValueError, IndexError):
+        pass
+    return p
+
 def main():
     raw = sys.stdin.read()
     try:
@@ -665,7 +676,8 @@ def main():
 
     # --- dirs ---
     userhost = get_user_host()
-    prefix = c(f"{userhost}:", load_accent()) if userhost else ""
+    prefix = (f"\033]8;;session-pid:{claude_pid()}\033\\" + c(f"{userhost}:", load_accent())
+              + "\033]8;;\033\\") if userhost else ""  # hover: pid
 
     current = dig(data, "workspace", "current_dir") or data.get("cwd") or os.getcwd()
     launch  = dig(data, "workspace", "project_dir") or current
