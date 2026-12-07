@@ -81,7 +81,7 @@ static const char *HOME = "";
 /* Glyphs (Nerd Font v3), with plain-text fallbacks. Selected at runtime. */
 typedef struct {
     const char *launch, *cur, *model, *ctx, *t5h, *t7d,
-               *ram, *cpu, *disk, *io, *net, *arrow, *bat, *sessions, *ssh;
+               *ram, *cpu, *disk, *io, *net, *arrow, *bat, *sessions, *ssh, *shield;
 } Glyphs;
 static const Glyphs G_NERD = {
     .launch   = "",              /* (no icon)      */
@@ -99,12 +99,13 @@ static const Glyphs G_NERD = {
     .bat      = "",              /* chosen by level, see bat_glyph */
     .sessions = u8"\U000F000E",  /* md account-multiple */
     .ssh      = u8"\U000F08A9",  /* md console-network */
+    .shield   = u8"\U000F0498",  /* md shield      */
 };
 static const Glyphs G_PLAIN = {
     .launch = "L", .cur = "D", .model = "M", .ctx = "ctx",
     .t5h = "5h", .t7d = "7d", .ram = "RAM", .cpu = "CPU",
     .disk = "DSK", .io = "IO", .net = "NET", .arrow = ">", .bat = "BAT",
-    .sessions = "SES", .ssh = "SSH",
+    .sessions = "SES", .ssh = "SSH", .shield = "SSHD",
 };
 static const Glyphs *G = &G_NERD;
 
@@ -510,8 +511,9 @@ static int rdfirst(const char *path, char *buf, size_t cap) { /* one read() */
     return (int)n;
 }
 /* LABEL: ssh-in - established connections to local port 22 (state 01), so
- * tunnels, scp and rsync count too; a multiplexed connection counts once.  */
-static int ssh_in_count(void) {
+ * tunnels, scp and rsync count too; a multiplexed connection counts once.
+ * *open is set when port 22 is listening (state 0A): ssh is allowed.       */
+static int ssh_in_count(bool *open) {
     static const char *files[] = { "/proc/net/tcp", "/proc/net/tcp6" };
     static char b[1 << 18];
     int n = 0;
@@ -520,7 +522,7 @@ static int ssh_in_count(void) {
         for (const char *p = b; (p = strchr(p, '\n')) != NULL; ) {
             unsigned port, state;
             if (sscanf(++p, " %*d: %*[0-9A-F]:%x %*[0-9A-F]:%*x %x", &port, &state) == 2 &&
-                port == 22 && state == 1) n++;
+                port == 22) { n += state == 1; *open |= state == 10; }
         }
     }
     return n;
@@ -1487,6 +1489,10 @@ int main(void) {
      * plain-text fallback ("RAM"/"CPU"/...) still needs one to stay readable. */
 #define ICON_SEP() do { if (!NERD) sb_raw(&sys_, " "); } while (0)
 
+    bool ssh_open = false;                  /* LABEL: ssh-in */
+    int ssh_n = ssh_in_count(&ssh_open);
+    if (ssh_open) { SYS_SEP(); sb_c(&sys_, YLW, "%s", G->shield); }
+
     int bpct; bool bchg;
     if (read_battery(rates.bat, sizeof rates.bat, &bpct, &bchg)) {
         double now = now_monotonicish();
@@ -1605,7 +1611,7 @@ int main(void) {
      * no stdout stdio (avoids its lazy-init ioctl/fcntl and writev)         */
     static const char SEG_SEP[] = " " DIM u8"│" RST " ";
     SB out = {0};
-    int ssh_n = ssh_in_count();             /* LABEL: ssh-in, first when any */
+    /* LABEL: ssh-in, first when any */
     if (ssh_n) {
         sb_c(&out, YLW, "%s%s%d", G->ssh, NERD ? "" : " ", ssh_n);
         sb_cat(&out, SEG_SEP, sizeof SEG_SEP - 1);
