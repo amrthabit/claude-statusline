@@ -112,12 +112,13 @@ if NERD:
         "sessions": "\U000F000E",    # md account-multiple
         "ssh":    "\U000F018D",      # md console
         "shield": "\U000F0498",      # md shield
+        "shieldoff": "\U000F099E",   # md shield-off
     }
 else:
     G = {
         "launch": "L", "cur": "D", "model": "M", "ctx": "ctx",
         "t5h": "5h", "t7d": "7d", "bat": "BAT", "ram": "RAM", "cpu": "CPU",
-        "disk": "DSK", "io": "IO", "net": "NET", "arrow": ">", "sessions": "SES", "ssh": "SSH", "shield": "SSHD",
+        "disk": "DSK", "io": "IO", "net": "NET", "arrow": ">", "sessions": "SES", "ssh": "SSH", "shield": "SSHD", "shieldoff": "NOSSHD",
     }
 
 # -------------------------------------------------------------- helpers ----
@@ -779,9 +780,11 @@ def main():
     ssh_from, ssh_open = ssh_in()
     ssh_n = len(ssh_from)              # LABEL: ssh-in
     if ssh_open:
-        why = (f"red:ssh-connected-from-{','.join(ssh_from)}" if ssh_n
-               else "amber:ssh-open-on-port-22,nobody-connected")  # hover text
+        why = (f"ssh-toggle:red,connected-from-{','.join(ssh_from)},ctrl-click-to-disable" if ssh_n
+               else "ssh-toggle:amber,open-nobody-connected,ctrl-click-to-disable")  # hover text
         sysparts.append(f"\033]8;;{why}\033\\" + c(G["shield"], RED if ssh_n else YLW) + "\033]8;;\033\\")
+    elif os.access("/usr/sbin/sshd", os.X_OK):  # installed but off
+        sysparts.append("\033]8;;ssh-toggle:off,ctrl-click-to-enable\033\\" + c(G["shieldoff"], DIM) + "\033]8;;\033\\")
 
     bat_pct, bat_chg = read_battery()
     if bat_pct is not None:
