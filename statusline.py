@@ -110,12 +110,13 @@ if NERD:
         "arrow":  "",          # fa angle-right
         "sessions": "\U000F000E",    # md account-multiple
         "ssh":    "\U000F08A9",      # md console-network
+        "shield": "\U000F0498",      # md shield
     }
 else:
     G = {
         "launch": "L", "cur": "D", "model": "M", "ctx": "ctx",
         "t5h": "5h", "t7d": "7d", "bat": "BAT", "ram": "RAM", "cpu": "CPU",
-        "disk": "DSK", "io": "IO", "net": "NET", "arrow": ">", "sessions": "SES", "ssh": "SSH",
+        "disk": "DSK", "io": "IO", "net": "NET", "arrow": ">", "sessions": "SES", "ssh": "SSH", "shield": "SSHD",
     }
 
 # -------------------------------------------------------------- helpers ----
@@ -637,17 +638,19 @@ def claude_pid():
         pass
     return p
 
-def ssh_in_count():
-    # LABEL: ssh-in - established connections to local port 22 (state 01)
-    n = 0
+def ssh_in():
+    # LABEL: ssh-in - (established connections to local port 22, is it listening)
+    n, listening = 0, False
     for path in ("/proc/net/tcp", "/proc/net/tcp6"):
         try:
             with open(path) as f:
                 rows = [l.split() for l in f.readlines()[1:]]
         except OSError:
             continue
-        n += sum(r[1].endswith(":0016") and r[3] == "01" for r in rows)
-    return n
+        states = [r[3] for r in rows if r[1].endswith(":0016")]
+        n += states.count("01")
+        listening |= "0A" in states
+    return n, listening
 
 def main():
     raw = sys.stdin.read()
@@ -766,6 +769,10 @@ def main():
 
     sysparts = []
 
+    ssh_n, ssh_open = ssh_in()              # LABEL: ssh-in
+    if ssh_open:
+        sysparts.append(c(G["shield"], YLW))
+
     bat_pct, bat_chg = read_battery()
     if bat_pct is not None:
         bcol = bat_color(bat_pct, bat_chg)
@@ -843,7 +850,7 @@ def main():
 
     # UTC date and Claude's pid lead the line (owner, 2026-10-25)
     segs.insert(0, c(time.strftime("%-d%b%H:%MZ", time.gmtime()), DIM) + " " + c(str(claude_pid()), DIM))
-    ssh_n = ssh_in_count()                  # LABEL: ssh-in, first when any
+    # LABEL: ssh-in, first when any
     if ssh_n:
         segs.insert(0, c(f"{G['ssh']}{ICON_SEP}{ssh_n}", YLW))
     dsep = c("│", DIM)
