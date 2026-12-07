@@ -1491,7 +1491,7 @@ int main(void) {
 
     bool ssh_open = false;                  /* LABEL: ssh-in */
     int ssh_n = ssh_in_count(&ssh_open);
-    if (ssh_open) { SYS_SEP(); sb_c(&sys_, YLW, "%s", G->shield); }
+    if (ssh_open) { SYS_SEP(); sb_c(&sys_, ssh_n ? RED : YLW, "%s", G->shield); }
 
     int bpct; bool bchg;
     if (read_battery(rates.bat, sizeof rates.bat, &bpct, &bchg)) {
