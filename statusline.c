@@ -82,7 +82,7 @@ static const char *HOME = "";
 /* Glyphs (Nerd Font v3), with plain-text fallbacks. Selected at runtime. */
 typedef struct {
     const char *launch, *cur, *model, *ctx, *t5h, *t7d,
-               *ram, *cpu, *disk, *io, *net, *arrow, *bat, *sessions, *ssh, *shield;
+               *ram, *cpu, *disk, *io, *net, *arrow, *bat, *sessions, *ssh, *shield, *shieldoff;
 } Glyphs;
 static const Glyphs G_NERD = {
     .launch   = "",              /* (no icon)      */
@@ -101,12 +101,13 @@ static const Glyphs G_NERD = {
     .sessions = u8"\U000F000E",  /* md account-multiple */
     .ssh      = u8"\U000F018D",  /* md console         */
     .shield   = u8"\U000F0498",  /* md shield      */
+    .shieldoff = u8"\U000F099E", /* md shield-off  */
 };
 static const Glyphs G_PLAIN = {
     .launch = "L", .cur = "D", .model = "M", .ctx = "ctx",
     .t5h = "5h", .t7d = "7d", .ram = "RAM", .cpu = "CPU",
     .disk = "DSK", .io = "IO", .net = "NET", .arrow = ">", .bat = "BAT",
-    .sessions = "SES", .ssh = "SSH", .shield = "SSHD",
+    .sessions = "SES", .ssh = "SSH", .shield = "SSHD", .shieldoff = "NOSSHD",
 };
 static const Glyphs *G = &G_NERD;
 
@@ -1510,9 +1511,14 @@ int main(void) {
     int ssh_n = ssh_in_count(&ssh_open, ssh_from, sizeof ssh_from);
     if (ssh_open) {                         /* hover says why that color */
         SYS_SEP();
-        if (ssh_n) sb_raw(&sys_, "\033]8;;red:ssh-connected-from-%s\033\\", ssh_from);
-        else sb_raw(&sys_, "\033]8;;amber:ssh-open-on-port-22,nobody-connected\033\\");
+        if (ssh_n) sb_raw(&sys_, "\033]8;;ssh-toggle:red,connected-from-%s,ctrl-click-to-disable\033\\", ssh_from);
+        else sb_raw(&sys_, "\033]8;;ssh-toggle:amber,open-nobody-connected,ctrl-click-to-disable\033\\");
         sb_c(&sys_, ssh_n ? RED : YLW, "%s", G->shield);
+        sb_raw(&sys_, "\033]8;;\033\\");
+    } else if (access("/usr/sbin/sshd", X_OK) == 0) {   /* installed but off */
+        SYS_SEP();
+        sb_raw(&sys_, "\033]8;;ssh-toggle:off,ctrl-click-to-enable\033\\");
+        sb_c(&sys_, DIM, "%s", G->shieldoff);
         sb_raw(&sys_, "\033]8;;\033\\");
     }
 
