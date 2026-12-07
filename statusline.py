@@ -676,8 +676,8 @@ def main():
 
     # --- dirs ---
     userhost = get_user_host()
-    prefix = (f"\033]8;;session-pid:{claude_pid()}\033\\" + c(f"{userhost}:", load_accent())
-              + "\033]8;;\033\\") if userhost else ""  # hover: pid
+    prefix = (f"\033]8;;session-pid:{claude_pid()}\033\\" + c(userhost, load_accent())
+              + "\033]8;;\033\\" + c(":", load_accent())) if userhost else ""  # hover: pid
 
     current = dig(data, "workspace", "current_dir") or data.get("cwd") or os.getcwd()
     launch  = dig(data, "workspace", "project_dir") or current

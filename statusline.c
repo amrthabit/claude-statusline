@@ -1409,8 +1409,9 @@ int main(void) {
     char userhost[288];
     if (get_user_host(userhost, sizeof userhost)) {
         sb_raw(&dirs, "\033]8;;session-pid:%d\033\\", claude_pid());   /* hover */
-        sb_c(&dirs, load_accent(), "%s:", userhost);
+        sb_c(&dirs, load_accent(), "%s", userhost);
         sb_raw(&dirs, "\033]8;;\033\\");
+        sb_c(&dirs, load_accent(), ":");
     }
 
     const char *ws = jget(root, "workspace");
