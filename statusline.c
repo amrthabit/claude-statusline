@@ -544,20 +544,12 @@ static int ssh_in_count(bool *open, char *from, size_t cap) {
     }
     return n;
 }
-/* Claude's pid, the number in its cbus box: our parent, or the shell's
- * parent if Claude ran us through sh -c.                                  */
-static int claude_pid(void) {
-    int p = (int)getppid();
-    char path[40], b[256];
-    snprintf(path, sizeof path, "/proc/%d/comm", p);
-    if (rdfirst(path, b, sizeof b) > 0 &&
-        (!strcmp(b, "sh\n") || !strcmp(b, "bash\n") || !strcmp(b, "dash\n"))) {
-        snprintf(path, sizeof path, "/proc/%d/stat", p);
-        const char *r = rdfirst(path, b, sizeof b) > 0 ? strrchr(b, ')') : NULL;
-        int pp;
-        if (r && sscanf(r, ") %*c %d", &pp) == 1) p = pp;
-    }
-    return p;
+/* hovering the local clock or date shows UTC (OSC 8; caller closes it) */
+static void utc_link(SB *s, time_t tt) {
+    struct tm u;
+    char b[32] = "";
+    if (gmtime_r(&tt, &u)) strftime(b, sizeof b, "%-d%b%H:%MZ", &u);
+    sb_raw(s, "\033]8;;utc:%s\033\\", b);
 }
 static const char *next_line(const char *p) {
     p = strchr(p, '\n');
@@ -1620,8 +1612,14 @@ int main(void) {
     }
 
     {
-        {
+        time_t tt = time(NULL);
+        struct tm tmv;
+        char dtbuf[32];
+        if (localtime_r(&tt, &tmv) && strftime(dtbuf, sizeof dtbuf, "%-d%b", &tmv)) {
             SYS_SEP();
+            utc_link(&sys_, tt);
+            sb_c(&sys_, DIM, "%s", dtbuf);
+            sb_raw(&sys_, "\033]8;;\033\\ ");
             sb_c(&sys_, DIM, "%s", G->sessions);
             ICON_SEP();
             sb_c(&sys_, DIM, "%d", rates.sessions);
@@ -1647,21 +1645,16 @@ int main(void) {
         sb_raw(&out, "\033]8;;\033\\");
         sb_cat(&out, SEG_SEP, sizeof SEG_SEP - 1);
     }
-    {   /* UTC date and Claude's pid lead the line (owner, 2026-10-25) */
+    {
         time_t tt = time(NULL);
         struct tm tmv;
-        char dtbuf[32];
-        if (gmtime_r(&tt, &tmv) && strftime(dtbuf, sizeof dtbuf, "%-d%b%H:%MZ", &tmv)) {
-            struct tm loc;                      /* hover shows it in local time */
-            char lbuf[48] = "";
-            if (localtime_r(&tt, &loc)) strftime(lbuf, sizeof lbuf, "%-d%b%H:%M-%Z", &loc);
-            sb_raw(&out, "\033]8;;local:%s\033\\", lbuf);
-            sb_c(&out, DIM, "%s", dtbuf);
+        char clk[16];
+        if (localtime_r(&tt, &tmv) && strftime(clk, sizeof clk, "%H:%M:%S", &tmv)) {
+            utc_link(&out, tt);
+            sb_c(&out, DIM, "%s", clk);
             sb_raw(&out, "\033]8;;\033\\");
+            sb_cat(&out, SEG_SEP, sizeof SEG_SEP - 1);
         }
-        sb_raw(&out, " ");
-        sb_c(&out, DIM, "%d", claude_pid());
-        sb_cat(&out, SEG_SEP, sizeof SEG_SEP - 1);
     }
     sb_cat(&out, dirs.buf, dirs.len);
     sb_cat(&out, SEG_SEP, sizeof SEG_SEP - 1);
