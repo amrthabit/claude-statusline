@@ -1,0 +1,18 @@
+#!/bin/sh
+# LABEL: ssh-in - Ctrl+click on the statusline shield (ssh-toggle: links).
+# The link text is ignored, and a dialog always asks: any app or web page can open a URL.
+# `ssh-toggle --install` registers the handler for this user.
+if [ "$1" = --install ]; then
+    d="$HOME/.local/share/applications"; mkdir -p "$d"
+    printf '[Desktop Entry]\nType=Application\nName=SSH toggle\nExec=%s %%u\nNoDisplay=true\nMimeType=x-scheme-handler/ssh-toggle;\n' \
+        "$(readlink -f "$0")" > "$d/ssh-toggle.desktop"
+    exec xdg-mime default ssh-toggle.desktop x-scheme-handler/ssh-toggle
+fi
+if systemctl is-active -q ssh.service || systemctl is-active -q ssh.socket; then
+    verb=disable ask="Turn SSH off? Open sessions stay connected."
+else
+    verb=enable ask="Allow SSH into this machine?"
+fi
+zenity --question --title="SSH" --text="$ask" || exit 0
+if [ $verb = enable ]; then units=ssh.service; else units="ssh.socket ssh.service"; fi
+sudo -n systemctl $verb --now $units || zenity --error --text="Could not $verb SSH"
