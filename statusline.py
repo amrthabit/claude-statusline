@@ -859,7 +859,9 @@ def main():
         segs.append(" ".join(sysparts))
 
     # UTC date and Claude's pid lead the line (owner, 2026-10-25)
-    segs.insert(0, c(time.strftime("%-d%b%H:%MZ", time.gmtime()), DIM) + " " + c(str(claude_pid()), DIM))
+    local = time.strftime("%-d%b%H:%M-%Z", time.localtime())  # hover shows it in local time
+    date = f"\033]8;;local:{local}\033\\" + c(time.strftime("%-d%b%H:%MZ", time.gmtime()), DIM) + "\033]8;;\033\\"
+    segs.insert(0, date + " " + c(str(claude_pid()), DIM))
     # LABEL: ssh-in, first when any
     if ssh_n:
         link = f"\033]8;;ssh-from:{','.join(ssh_from)}\033\\"  # OSC 8: hover shows who
