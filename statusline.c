@@ -15,6 +15,7 @@
  * Thresholds and behavior knobs live in the CONFIG block below.
  */
 #define _GNU_SOURCE
+#include <arpa/inet.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -513,7 +514,7 @@ static int rdfirst(const char *path, char *buf, size_t cap) { /* one read() */
 /* LABEL: ssh-in - established connections to local port 22 (state 01), so
  * tunnels, scp and rsync count too; a multiplexed connection counts once.
  * *open is set when port 22 is listening (state 0A): ssh is allowed.       */
-static int ssh_in_count(bool *open) {
+static int ssh_in_count(bool *open, char *from, size_t cap) {
     static const char *files[] = { "/proc/net/tcp", "/proc/net/tcp6" };
     static char b[1 << 18];
     int n = 0;
@@ -521,8 +522,23 @@ static int ssh_in_count(bool *open) {
         if (rdfile(files[i], b, sizeof b) <= 0) continue;
         for (const char *p = b; (p = strchr(p, '\n')) != NULL; ) {
             unsigned port, state;
-            if (sscanf(++p, " %*d: %*[0-9A-F]:%x %*[0-9A-F]:%*x %x", &port, &state) == 2 &&
-                port == 22) { n += state == 1; *open |= state == 10; }
+            char peer[33], ip[INET6_ADDRSTRLEN];
+            if (sscanf(++p, " %*d: %*[0-9A-F]:%x %32[0-9A-F]:%*x %x", &port, peer, &state) != 3 ||
+                port != 22) continue;
+            *open |= state == 10;
+            if (state != 1) continue;
+            n++;
+            uint32_t a[4] = {0};
+            size_t words = strlen(peer) / 8;
+            for (size_t w = 0; w < words; w++) {
+                char h[9] = {0};
+                memcpy(h, peer + 8 * w, 8);
+                a[w] = (uint32_t)strtoul(h, NULL, 16);
+            }
+            inet_ntop(words == 1 ? AF_INET : AF_INET6, a, ip, sizeof ip);
+            size_t len = strlen(from);
+            snprintf(from + len, cap - len, "%s%s", len ? "," : "",
+                     strncmp(ip, "::ffff:", 7) ? ip : ip + 7);
         }
     }
     return n;
@@ -1490,7 +1506,8 @@ int main(void) {
 #define ICON_SEP() do { if (!NERD) sb_raw(&sys_, " "); } while (0)
 
     bool ssh_open = false;                  /* LABEL: ssh-in */
-    int ssh_n = ssh_in_count(&ssh_open);
+    char ssh_from[200] = "";
+    int ssh_n = ssh_in_count(&ssh_open, ssh_from, sizeof ssh_from);
     if (ssh_open) { SYS_SEP(); sb_c(&sys_, ssh_n ? RED : YLW, "%s", G->shield); }
 
     int bpct; bool bchg;
@@ -1613,7 +1630,9 @@ int main(void) {
     SB out = {0};
     /* LABEL: ssh-in, first when any */
     if (ssh_n) {
+        sb_raw(&out, "\033]8;;ssh-from:%s\033\\", ssh_from);   /* OSC 8: hover shows who */
         sb_c(&out, YLW, "%s%s%d", G->ssh, NERD ? "" : " ", ssh_n);
+        sb_raw(&out, "\033]8;;\033\\");
         sb_cat(&out, SEG_SEP, sizeof SEG_SEP - 1);
     }
     {   /* UTC date and Claude's pid lead the line (owner, 2026-10-25) */
