@@ -109,7 +109,7 @@ if NERD:
         "net":    "\U000F0200",      # md ethernet
         "arrow":  "",          # fa angle-right
         "sessions": "\U000F000E",    # md account-multiple
-        "ssh":    "\U000F08A9",      # md console-network
+        "ssh":    "\U000F018D",      # md console
         "shield": "\U000F0498",      # md shield
     }
 else:

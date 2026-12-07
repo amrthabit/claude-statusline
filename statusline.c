@@ -98,7 +98,7 @@ static const Glyphs G_NERD = {
     .arrow    = u8"",      /* fa angle-right */
     .bat      = "",              /* chosen by level, see bat_glyph */
     .sessions = u8"\U000F000E",  /* md account-multiple */
-    .ssh      = u8"\U000F08A9",  /* md console-network */
+    .ssh      = u8"\U000F018D",  /* md console         */
     .shield   = u8"\U000F0498",  /* md shield      */
 };
 static const Glyphs G_PLAIN = {
