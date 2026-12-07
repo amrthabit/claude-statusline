@@ -8,6 +8,7 @@ Segments:  launch>current dir | model ctx% 5h 7d | RAM CPU DISK IO NET
 
 Everything is configurable in the CONFIG block below.
 """
+import socket
 import sys, os, json, time, re, socket
 
 HOME = os.path.expanduser("~")
@@ -639,18 +640,24 @@ def claude_pid():
     return p
 
 def ssh_in():
-    # LABEL: ssh-in - (established connections to local port 22, is it listening)
-    n, listening = 0, False
+    # LABEL: ssh-in - (peer addresses connected to local port 22, is it listening)
+    peers, listening = [], False
     for path in ("/proc/net/tcp", "/proc/net/tcp6"):
         try:
             with open(path) as f:
                 rows = [l.split() for l in f.readlines()[1:]]
         except OSError:
             continue
-        states = [r[3] for r in rows if r[1].endswith(":0016")]
-        n += states.count("01")
-        listening |= "0A" in states
-    return n, listening
+        for r in rows:
+            if not r[1].endswith(":0016"):
+                continue
+            listening |= r[3] == "0A"
+            if r[3] == "01":
+                h = r[2].split(":")[0]
+                raw = b"".join(int(h[i:i + 8], 16).to_bytes(4, sys.byteorder) for i in range(0, len(h), 8))
+                ip = socket.inet_ntop(socket.AF_INET if len(raw) == 4 else socket.AF_INET6, raw)
+                peers.append(ip.removeprefix("::ffff:"))
+    return peers, listening
 
 def main():
     raw = sys.stdin.read()
@@ -769,7 +776,8 @@ def main():
 
     sysparts = []
 
-    ssh_n, ssh_open = ssh_in()              # LABEL: ssh-in
+    ssh_from, ssh_open = ssh_in()
+    ssh_n = len(ssh_from)              # LABEL: ssh-in
     if ssh_open:
         sysparts.append(c(G["shield"], RED if ssh_n else YLW))
 
@@ -852,7 +860,8 @@ def main():
     segs.insert(0, c(time.strftime("%-d%b%H:%MZ", time.gmtime()), DIM) + " " + c(str(claude_pid()), DIM))
     # LABEL: ssh-in, first when any
     if ssh_n:
-        segs.insert(0, c(f"{G['ssh']}{ICON_SEP}{ssh_n}", YLW))
+        link = f"\033]8;;ssh-from:{','.join(ssh_from)}\033\\"  # OSC 8: hover shows who
+        segs.insert(0, link + c(f"{G['ssh']}{ICON_SEP}{ssh_n}", YLW) + "\033]8;;\033\\")
     dsep = c("│", DIM)
     sys.stdout.write((f" {dsep} ").join(segs))
 
