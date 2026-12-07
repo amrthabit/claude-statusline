@@ -109,12 +109,13 @@ if NERD:
         "net":    "\U000F0200",      # md ethernet
         "arrow":  "",          # fa angle-right
         "sessions": "\U000F000E",    # md account-multiple
+        "ssh":    "\U000F08A9",      # md console-network
     }
 else:
     G = {
         "launch": "L", "cur": "D", "model": "M", "ctx": "ctx",
         "t5h": "5h", "t7d": "7d", "bat": "BAT", "ram": "RAM", "cpu": "CPU",
-        "disk": "DSK", "io": "IO", "net": "NET", "arrow": ">", "sessions": "SES",
+        "disk": "DSK", "io": "IO", "net": "NET", "arrow": ">", "sessions": "SES", "ssh": "SSH",
     }
 
 # -------------------------------------------------------------- helpers ----
@@ -636,6 +637,18 @@ def claude_pid():
         pass
     return p
 
+def ssh_in_count():
+    # LABEL: ssh-in - established connections to local port 22 (state 01)
+    n = 0
+    for path in ("/proc/net/tcp", "/proc/net/tcp6"):
+        try:
+            with open(path) as f:
+                rows = [l.split() for l in f.readlines()[1:]]
+        except OSError:
+            continue
+        n += sum(r[1].endswith(":0016") and r[3] == "01" for r in rows)
+    return n
+
 def main():
     raw = sys.stdin.read()
     try:
@@ -830,6 +843,9 @@ def main():
 
     # UTC date and Claude's pid lead the line (owner, 2026-10-25)
     segs.insert(0, c(time.strftime("%-d%b%H:%MZ", time.gmtime()), DIM) + " " + c(str(claude_pid()), DIM))
+    ssh_n = ssh_in_count()                  # LABEL: ssh-in, first when any
+    if ssh_n:
+        segs.insert(0, c(f"{G['ssh']}{ICON_SEP}{ssh_n}", YLW))
     dsep = c("│", DIM)
     sys.stdout.write((f" {dsep} ").join(segs))
 
