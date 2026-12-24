@@ -4,7 +4,7 @@ Claude Code statusline.
 Reads the status JSON on stdin, reads cheap system metrics from /proc,
 prints one compact, color-coded line.
 
-Segments:  launch>current dir | model ctx% 5h 7d | RAM CPU DISK IO NET
+Segments:  launch/current dir | model ctx% 5h 7d | RAM CPU DISK IO NET
 
 Everything is configurable in the CONFIG block below.
 """
@@ -63,6 +63,7 @@ RED = "\033[31m"
 CYN = "\033[36m"
 BLU = "\033[34m"
 MAG = "\033[35m"
+LIT = "\033[97m"   # current dir, past the launch dir
 
 def c(s, color):
     return f"{color}{s}{R}"
@@ -96,7 +97,6 @@ def rate_color(bps):
 # Glyphs: Nerd Font v3 (Font Awesome core + Material 8-hex), with plain fallbacks.
 if NERD:
     G = {
-        "launch": "",                # (no icon)
         "cur":    "",                # (no icon)
         "model":  "",                # (no icon)
         "ctx":    "",                # (no icon)
@@ -108,7 +108,6 @@ if NERD:
         "disk":   "\U000F02CA",      # md harddisk
         "io":     "",          # fa exchange
         "net":    "\U000F0200",      # md ethernet
-        "arrow":  "",          # fa angle-right
         "sessions": "\U000F000E",    # md account-multiple
         "ssh":    "\U000F018D",      # md console
         "shield": "\U000F0498",      # md shield
@@ -116,9 +115,9 @@ if NERD:
     }
 else:
     G = {
-        "launch": "L", "cur": "D", "model": "M", "ctx": "ctx",
+        "cur": "D", "model": "M", "ctx": "ctx",
         "t5h": "5h", "t7d": "7d", "bat": "BAT", "ram": "RAM", "cpu": "CPU",
-        "disk": "DSK", "io": "IO", "net": "NET", "arrow": ">", "sessions": "SES", "ssh": "SSH", "shield": "SSHD", "shieldoff": "NOSSHD",
+        "disk": "DSK", "io": "IO", "net": "NET", "sessions": "SES", "ssh": "SSH", "shield": "SSHD", "shieldoff": "NOSSHD",
     }
 
 # -------------------------------------------------------------- helpers ----
@@ -185,6 +184,17 @@ def shorten(path, maxlen=30):
     head = parts[0] if parts[0] in ("~", "") else parts[0]
     tail = "/".join(parts[-2:])
     return f"{head}/…/{tail}"
+
+def lit_from(cur, launch, shown):
+    """LABEL: path-lit. Where the part of shown below launch starts; -1 = not inside."""
+    base = "" if launch == "/" else launch
+    if not cur.startswith(base + "/"):
+        return -1
+    at = len(shown) - len(cur[len(base):])
+    gap = shown.find("/…/")
+    if gap >= 0 and at < gap + 2:
+        at = gap if base in ("", HOME) else gap + 2
+    return max(at, 0)
 
 def fmt_delta(seconds):
     """Seconds -> 2d13h / 3h8m / 8m / <1m / now."""
@@ -690,14 +700,16 @@ def main():
 
     current = dig(data, "workspace", "current_dir") or data.get("cwd") or os.getcwd()
     launch  = dig(data, "workspace", "project_dir") or current
+    current, launch = os.path.normpath(current), os.path.normpath(launch)
     cur_s = shorten(current)
-    if os.path.normpath(current) != os.path.normpath(launch):
-        dirs = (prefix + (c(G["launch"], DIM) + " " if G["launch"] else "")
-                + c(shorten(launch), DIM)
-                + " " + c(G["arrow"], DIM) + " "
-                + (c(G["cur"], CYN) + " " if G["cur"] else "") + c(cur_s, BOLD))
-    else:
-        dirs = prefix + (c(G["cur"], CYN) + " " if G["cur"] else "") + c(cur_s, BOLD)
+    dirs = prefix + (c(G["cur"], CYN) + " " if G["cur"] else "")
+    lit = lit_from(current, launch, cur_s)
+    if current == launch:
+        dirs += c(cur_s, BOLD)
+    elif lit >= 0:                            # one path, the new part lit
+        dirs += c(cur_s[:lit], DIM) + c(cur_s[lit:], LIT)
+    else:                                     # elsewhere: both paths
+        dirs += c(shorten(launch), DIM) + " " + c(cur_s, LIT)
     segs.append(dirs)
 
     # --- model + context + usage ---

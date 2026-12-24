@@ -7,7 +7,7 @@ prints one color-coded line in ~**0.7 ms**.
 ![statusline](docs/statusline-preview.png)
 
 ```
- user@host:launch › current │ Model effort ctx%size 5h%reset 7d%reset │ BAT RAM CPU°temp DISK IO NET date session#
+ user@host:launch/current │ Model effort ctx%size 5h%reset 7d%reset │ BAT RAM CPU°temp DISK IO NET date session#
 ```
 
 ## Why
@@ -16,7 +16,7 @@ One statusline I can drop into any Claude Code install and get the same readout.
 
 ## Features
 
-- **Directories**: `user@host:` prefix, launch and current dir, `~`-shortened; collapsed when equal
+- **Directories**: `user@host:` prefix, one `~`-shortened path, the part below the launch dir brighter; both paths when the current dir is outside it
 - **Profile accent**: optional per-`CLAUDE_CONFIG_DIR` color on the prefix, to tell concurrent instances apart
 - **Model + context**: active model name, reasoning-effort level, context-window usage % and max size (`18%200K`)
 - **Plan usage**: 5h and 7d windows with reset countdowns (`20%4h9m`); subscribers only
