@@ -4,7 +4,7 @@
  * Reads the status JSON on stdin, reads cheap system metrics from /proc and
  * /sys, prints one compact color-coded line (no trailing newline).
  *
- *   Segments:  launch>current dir | model ctx% 5h 7d | BAT RAM CPU DISK IO NET
+ *   Segments:  launch/current dir | model ctx% 5h 7d | BAT RAM CPU DISK IO NET
  *
  * Single self-contained file - no dependencies beyond libc (JSON reader
  * included below).
@@ -75,17 +75,17 @@
 #define CYN  "\033[36m"
 #define BLU  "\033[34m"
 #define MAG  "\033[35m"
+#define LIT  "\033[97m"   /* current dir, past the launch dir */
 
 static bool NERD = true;
 static const char *HOME = "";
 
 /* Glyphs (Nerd Font v3), with plain-text fallbacks. Selected at runtime. */
 typedef struct {
-    const char *launch, *cur, *model, *ctx, *t5h, *t7d,
-               *ram, *cpu, *disk, *io, *net, *arrow, *bat, *sessions, *ssh, *shield, *shieldoff;
+    const char *cur, *model, *ctx, *t5h, *t7d,
+               *ram, *cpu, *disk, *io, *net, *bat, *sessions, *ssh, *shield, *shieldoff;
 } Glyphs;
 static const Glyphs G_NERD = {
-    .launch   = "",              /* (no icon)      */
     .cur      = "",              /* (no icon)      */
     .model    = "",              /* (no icon)      */
     .ctx      = "",              /* (no icon)      */
@@ -96,7 +96,6 @@ static const Glyphs G_NERD = {
     .disk     = u8"\U000F02CA",  /* md harddisk    */
     .io       = u8"",      /* fa exchange    */
     .net      = u8"\U000F0200",  /* md ethernet    */
-    .arrow    = u8"",      /* fa angle-right */
     .bat      = "",              /* chosen by level, see bat_glyph */
     .sessions = u8"\U000F000E",  /* md account-multiple */
     .ssh      = u8"\U000F018D",  /* md console         */
@@ -104,9 +103,9 @@ static const Glyphs G_NERD = {
     .shieldoff = u8"\U000F099E", /* md shield-off  */
 };
 static const Glyphs G_PLAIN = {
-    .launch = "L", .cur = "D", .model = "M", .ctx = "ctx",
+    .cur = "D", .model = "M", .ctx = "ctx",
     .t5h = "5h", .t7d = "7d", .ram = "RAM", .cpu = "CPU",
-    .disk = "DSK", .io = "IO", .net = "NET", .arrow = ">", .bat = "BAT",
+    .disk = "DSK", .io = "IO", .net = "NET", .bat = "BAT",
     .sessions = "SES", .ssh = "SSH", .shield = "SSHD", .shieldoff = "NOSSHD",
 };
 static const Glyphs *G = &G_NERD;
@@ -279,6 +278,22 @@ static void normalize(const char *src, char *dst, size_t cap) {
     }
     while (j > 1 && dst[j - 1] == '/') j--;                      /* trailing */
     dst[j] = 0;
+}
+
+/* LABEL: path-lit. Where the part of `shown` (= shorten(cur)) below `launch`
+ * starts, or -1 when cur is not inside launch. If the elision swallowed the
+ * boundary, it starts at the first piece known to be past launch.          */
+static int lit_from(const char *cur, const char *launch, const char *shown) {
+    size_t ll = strlen(launch);
+    if (ll == 1 && launch[0] == '/') ll = 0;
+    if (strncmp(cur, launch, ll) != 0 || cur[ll] != '/') return -1;
+    int at = (int)strlen(shown) - (int)strlen(cur + ll);
+    const char *gap = strstr(shown, u8"/…/");
+    if (gap) {
+        int tail = (int)(gap - shown) + (int)strlen(u8"/…");
+        if (at < tail) at = ll == 0 || strcmp(launch, HOME) == 0 ? (int)(gap - shown) : tail;
+    }
+    return at < 0 ? 0 : at;
 }
 
 /* Seconds -> 2d13h / 3h8m / 8m / <1m / now (NAN -> "?"). */
@@ -1442,19 +1457,22 @@ int main(void) {
     if (!launch) launch = current;
 
     char cur_s[256], launch_s[256], n1[1024], n2[1024];
-    shorten(current, cur_s, sizeof cur_s);
     normalize(current, n1, sizeof n1);
     normalize(launch, n2, sizeof n2);
-    if (strcmp(n1, n2) != 0) {
-        shorten(launch, launch_s, sizeof launch_s);
-        if (G->launch[0]) { sb_c(&dirs, DIM, "%s", G->launch); sb_raw(&dirs, " "); }
+    shorten(n1, cur_s, sizeof cur_s);
+    if (G->cur[0]) { sb_c(&dirs, CYN, "%s", G->cur); sb_raw(&dirs, " "); }
+    int lit = lit_from(n1, n2, cur_s);
+    if (strcmp(n1, n2) == 0) {
+        sb_c(&dirs, BOLD, "%s", cur_s);
+    } else if (lit >= 0) {                   /* one path, the new part lit */
+        sb_c(&dirs, DIM, "%.*s", lit, cur_s);
+        sb_c(&dirs, LIT, "%s", cur_s + lit);
+    } else {                                 /* elsewhere: both paths */
+        shorten(n2, launch_s, sizeof launch_s);
         sb_c(&dirs, DIM, "%s", launch_s);
         sb_raw(&dirs, " ");
-        sb_c(&dirs, DIM, "%s", G->arrow);
-        sb_raw(&dirs, " ");
+        sb_c(&dirs, LIT, "%s", cur_s);
     }
-    if (G->cur[0]) { sb_c(&dirs, CYN, "%s", G->cur); sb_raw(&dirs, " "); }
-    sb_c(&dirs, BOLD, "%s", cur_s);
 
     /* --- model + context + usage --- */
     const char *mdl = jget(root, "model");
