@@ -3,6 +3,7 @@
 # inputs, with cold per-case state (fresh session ids ensure no rate segments,
 # keeping output deterministic modulo the /proc/loadavg 5s tick).
 #
+# The clock is masked too: a second can tick over between the two calls.
 # Two fields are normalized before comparing (see `normalize` below), not
 # byte-for-byte by nature rather than by bug: CPU package temp is read live
 # with no state gating, so it can visibly shift between the two back-to-back
@@ -21,7 +22,7 @@ ESC=$'\x1b'
 # differs between the two implementations' state dirs, so mask it. (Intensity
 # is flattened, so it is no longer wrapped in a \033[2m marker to anchor on.)
 normalize() {
-  sed -E "s/[0-9]+°C/N°C/g; s/[0-9]+(${ESC}\[0m)\$/N\1/"
+  sed -E "s/[0-9]{2}:[0-9]{2}(:[0-9]{2}|Z)/T/g; s/[0-9]+°C/N°C/g; s/[0-9]+(${ESC}\[0m)\$/N\1/"
 }
 
 # LABEL: usage-runway: the cases carry made-up limits; keep the real claude-usage.txt the hook reads
