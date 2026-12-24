@@ -12,7 +12,7 @@ prints one color-coded line in ~**0.7 ms**.
 
 ## Why
 
-One statusline I can drop into any Claude Code install and get the same readout. It puts system vitals (CPU, RAM, disk, temperature, disk IO, network) next to the session info (model, context, plan usage) on a single line. Green is fine, amber and red mean look closer.
+One statusline I can drop into any Claude Code install and get the same readout. It puts system vitals (CPU, RAM, disk, temperature, disk IO, network) next to the session info (model, context, plan usage) on a single line. Grey is fine, amber and red mean look closer.
 
 ## Features
 
@@ -25,7 +25,7 @@ One statusline I can drop into any Claude Code install and get the same readout.
 - **Disk IO, network**: true rates from `/proc` deltas, tracked per session without collisions
 - **Date, time & sessions**: local clock plus a live count of other open Claude Code sessions
 - **Zero disk writes**: state (~100 bytes/session) lives in tmpfs (`$XDG_RUNTIME_DIR`), vanishes at logout; stale sessions' state self-cleans after 5 minutes
-- **Color as the signal**: green/amber/red at 70/80%; battery inverted; IO/net at 10/30MiB/s
+- **Color as the signal**: grey, then amber/red at 70/80%; battery inverted; IO/net at 10/30MiB/s
 - **Never breaks a render**: malformed stdin, missing fields, unreadable `/proc`: segments fail soft
 - **Self-contained**: one `.c` file, nothing beyond libc; the JSON reader is ~180 lines of it
 - **Lean by measurement**: ~19-27 syscalls depending on enabled segments, zero allocations, zero writes at steady state

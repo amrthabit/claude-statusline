@@ -27,7 +27,7 @@ NERD = os.environ.get("CLAUDE_STATUSLINE_NERD", "1") != "0"
 # plain-text fallback ("RAM"/"CPU"/...) still needs one to stay readable.
 ICON_SEP = "" if NERD else " "
 
-# Color thresholds (percent). >=WARN -> amber, >=BAD -> red, else green.
+# Color thresholds (percent). >=WARN -> amber, >=BAD -> red, else grey.
 SYS_WARN, SYS_BAD = 70, 80        # RAM / CPU / disk / context
 USE_WARN, USE_BAD = 70, 80        # 5h / 7d subscription usage
 
@@ -72,17 +72,13 @@ def pct_color(p):
     if p is None: return DIM
     if p >= SYS_BAD: return RED
     if p >= SYS_WARN: return YLW
-    return GRN
-
-def sys_color(p):
-    # machine metrics: grey until they need attention
-    return DIM if p is None or p < SYS_WARN else pct_color(p)
+    return DIM
 
 def use_color(p):
     if p is None: return DIM
     if p >= USE_BAD: return RED
     if p >= USE_WARN: return YLW
-    return GRN
+    return DIM
 
 def bat_color(pct, charging):
     # Inverted vs usage: a LOW battery is bad.
@@ -854,7 +850,7 @@ def main():
 
     ram_pct, ram_free = read_mem()
     if ram_pct is not None:
-        sysparts.append(c(f"{int(round(ram_pct))}%", sys_color(ram_pct)) + ICON_SEP +
+        sysparts.append(c(f"{int(round(ram_pct))}%", pct_color(ram_pct)) + ICON_SEP +
                         c(G["ram"], DIM) + ICON_SEP +
                         c(f"{gb(ram_free)}", DIM))
 
@@ -862,7 +858,7 @@ def main():
     if cpu is None:
         cpu = loadavg_pct()   # first-render fallback until a delta exists
     if cpu is not None:
-        cpu_seg = c(f"{int(round(cpu)):02d}%", sys_color(cpu)) + ICON_SEP + c(G["cpu"], DIM)
+        cpu_seg = c(f"{int(round(cpu)):02d}%", pct_color(cpu)) + ICON_SEP + c(G["cpu"], DIM)
         tempc = read_cpu_temp()
         if tempc is not None:
             cpu_seg += ICON_SEP + c(f"{int(round(tempc))}°C", DIM)
@@ -870,7 +866,7 @@ def main():
 
     disk_pct, disk_free = read_disk()
     if disk_pct is not None:
-        sysparts.append(c(f"{int(round(disk_pct))}%", sys_color(disk_pct)) + ICON_SEP +
+        sysparts.append(c(f"{int(round(disk_pct))}%", pct_color(disk_pct)) + ICON_SEP +
                         c(G["disk"], DIM) + ICON_SEP +
                         c(f"{gb(disk_free)}", DIM))
 

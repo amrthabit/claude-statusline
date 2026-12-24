@@ -38,6 +38,8 @@ rm -f ~/.claude/cache/statusline-state-parity-*.json ~/.claude/cache/statusline-
 
 for f in test/inputs/*.json; do
   name=$(basename "$f")
+  # live RAM/CPU/disk can move between the two calls: a real bug fails all 3
+  for try in 1 2 3; do
   # run back-to-back to minimize clock skew; delete state between so BOTH are cold
   rm -f ~/.claude/cache/statusline-state-parity-*.json ~/.claude/cache/statusline-state-default.json \
       "${XDG_RUNTIME_DIR:-/dev/shm}"/claude-statusline-state-parity-*.dat \
@@ -51,6 +53,8 @@ for f in test/inputs/*.json; do
   out_c=$($BIN < "$f")
   norm_py=$(printf '%s' "$out_py" | normalize)
   norm_c=$(printf '%s' "$out_c" | normalize)
+  [ "$norm_py" == "$norm_c" ] && break
+  done
   if [ "$norm_py" == "$norm_c" ]; then
     echo "PASS  $name"
   else
