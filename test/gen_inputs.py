@@ -115,4 +115,13 @@ w("k_effort.json", {
     "context_window": {"used_percentage": 5, "context_window_size": 999},
     "effort": {"level": "turbo"},
 })
+
+# (l) call counts: repeated ids are one call, synthetic and quoted text do not
+# count, a line still being written (no newline) waits
+w("l_calls.json", {
+    "session_id": "parity-l",
+    "transcript_path": "test/transcript.jsonl",
+    "model": {"display_name": "Opus 5.6"},
+    "workspace": {"current_dir": "/home/amr", "project_dir": "/home/amr"},
+})
 print("inputs generated")

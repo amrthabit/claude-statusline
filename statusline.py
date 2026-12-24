@@ -108,6 +108,9 @@ if NERD:
         "disk":   "\U000F02CA",      # md harddisk
         "io":     "",          # fa exchange
         "net":    "\U000F0200",      # md ethernet
+        "calls":  "\U000F06A9",      # md robot
+        "tools":  "\U000F05B7",      # md wrench
+        "misses": "\U000F0A39",      # md database-remove
         "sessions": "\U000F000E",    # md account-multiple
         "ssh":    "\U000F018D",      # md console
         "shield": "\U000F0498",      # md shield
@@ -117,7 +120,7 @@ else:
     G = {
         "cur": "D", "model": "M", "ctx": "ctx",
         "t5h": "5h", "t7d": "7d", "bat": "BAT", "ram": "RAM", "cpu": "CPU",
-        "disk": "DSK", "io": "IO", "net": "NET", "sessions": "SES", "ssh": "SSH", "shield": "SSHD", "shieldoff": "NOSSHD",
+        "disk": "DSK", "io": "IO", "net": "NET", "calls": "CALL", "tools": "TOOL", "misses": "MISS", "sessions": "SES", "ssh": "SSH", "shield": "SSHD", "shieldoff": "NOSSHD",
     }
 
 # -------------------------------------------------------------- helpers ----
@@ -195,6 +198,31 @@ def lit_from(cur, launch, shown):
     if gap >= 0 and at < gap + 2:
         at = gap if base in ("", HOME) else gap + 2
     return max(at, 0)
+
+def call_counts(path):
+    """LABEL: call-counts. (model calls, tool calls, cache misses) in a transcript."""
+    calls = tools = misses = 0
+    last = ""
+    try:
+        with open(path, encoding="utf-8", errors="replace", newline="\n") as f:
+            for line in f:
+                if not line.endswith("\n") or '"assistant"' not in line:
+                    continue
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                msg = d.get("message") or {}
+                if d.get("type") != "assistant" or msg.get("model") == "<synthetic>":
+                    continue
+                if msg.get("id") and msg["id"] != last:
+                    last = msg["id"]
+                    calls += 1
+                    misses += bool((msg.get("diagnostics") or {}).get("cache_miss_reason"))
+                tools += sum(b.get("type") == "tool_use" for b in msg.get("content") or [])
+    except (OSError, TypeError):
+        pass
+    return calls, tools, misses
 
 def fmt_delta(seconds):
     """Seconds -> 2d13h / 3h8m / 8m / <1m / now."""
@@ -782,6 +810,11 @@ def main():
         s = usage_seg(node, glyph)
         if s:
             mid.append(s)
+    calls, tools, misses = call_counts(data.get("transcript_path"))
+    if calls:
+        mid.append(f"\033]8;;session:{calls}-model-calls,{tools}-tool-calls,{misses}-cache-misses\033\\"
+                   + c(f"{calls}{ICON_SEP}{G['calls']} {tools}{ICON_SEP}{G['tools']} {misses}{ICON_SEP}{G['misses']}", DIM)
+                   + "\033]8;;\033\\")
     segs.append(" ".join(mid))
 
     # --- services (optional, opt-in via services.conf) ---
