@@ -157,14 +157,16 @@ static void sb_c(SB *s, const char *color, const char *fmt, ...) {
 
 /* ---------------------------------------------------------------- colors -- */
 static const char *pct_color(double p)  { return p >= SYS_BAD ? RED : p >= SYS_WARN ? YLW : GRN; }
+/* machine metrics: grey until they need attention */
+static const char *sys_color(double p)  { return p >= SYS_BAD ? RED : p >= SYS_WARN ? YLW : DIM; }
 static const char *use_color(double p)  { return p >= USE_BAD ? RED : p >= USE_WARN ? YLW : GRN; }
 static const char *rate_color(double b) { return b >= RATE_BAD ? RED : b >= RATE_WARN ? YLW : ""; }
 static const char *bat_color(int pct, bool charging) {
     /* Inverted vs usage: a LOW battery is bad. */
-    if (charging) return GRN;
+    if (charging) return DIM;
     if (pct <= 15) return RED;
     if (pct <= 30) return YLW;
-    return GRN;
+    return DIM;
 }
 static const char *bat_glyph(int pct, bool charging) {
     if (!NERD) return G->bat;
@@ -1601,7 +1603,7 @@ int main(void) {
     if (read_mem(&ram_pct, &ram_free)) {
         SYS_SEP();
         char fb[32]; gbs(ram_free, fb, sizeof fb);
-        sb_c(&sys_, pct_color(ram_pct), "%ld%%", iround(ram_pct));
+        sb_c(&sys_, sys_color(ram_pct), "%ld%%", iround(ram_pct));
         ICON_SEP();
         sb_c(&sys_, DIM, "%s", G->ram);
         ICON_SEP();
@@ -1612,7 +1614,7 @@ int main(void) {
     if (isnan(cpu)) cpu = loadavg_pct();   /* first-render fallback */
     if (!isnan(cpu)) {
         SYS_SEP();
-        sb_c(&sys_, pct_color(cpu), "%02ld%%", iround(cpu));
+        sb_c(&sys_, sys_color(cpu), "%02ld%%", iround(cpu));
         ICON_SEP();
         sb_c(&sys_, DIM, "%s", G->cpu);
         double tempc;
@@ -1626,7 +1628,7 @@ int main(void) {
     if (read_disk(&disk_pct, &disk_free)) {
         SYS_SEP();
         char fb[32]; gbs(disk_free, fb, sizeof fb);
-        sb_c(&sys_, pct_color(disk_pct), "%ld%%", iround(disk_pct));
+        sb_c(&sys_, sys_color(disk_pct), "%ld%%", iround(disk_pct));
         ICON_SEP();
         sb_c(&sys_, DIM, "%s", G->disk);
         ICON_SEP();
