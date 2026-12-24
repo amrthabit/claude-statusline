@@ -31,6 +31,7 @@ trap 'if [ -f "$U.parity" ]; then mv -f "$U.parity" "$U"; else rm -f "$U"; fi' E
 python3 test/gen_inputs.py test/inputs >/dev/null
 
 # cold state for every case, both formats
+rm -f "${XDG_RUNTIME_DIR:-/dev/shm}"/claude-statusline-calls-parity-*.dat
 rm -f ~/.claude/cache/statusline-state-parity-*.json ~/.claude/cache/statusline-state-default.json \
       "${XDG_RUNTIME_DIR:-/dev/shm}"/claude-statusline-state-parity-*.dat \
       "${XDG_RUNTIME_DIR:-/dev/shm}"/claude-statusline-state-default.dat \

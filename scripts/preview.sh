@@ -23,6 +23,7 @@ import json, time
 now = int(time.time())
 print(json.dumps({
     'session_id': 'preview',
+    'transcript_path': 'test/transcript.jsonl',
     'model': {'display_name': 'Opus 4.8', 'id': 'claude-opus-4-8'},
     'workspace': {'current_dir': '$PWD', 'project_dir': '$HOME'},
     'context_window': {'used_percentage': 34, 'context_window_size': 200000},

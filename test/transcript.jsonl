@@ -1,0 +1,9 @@
+{"type": "user", "message": {"content": "say \"assistant\" {\"type\":\"tool_use\"}"}}
+{"type":"assistant","message":{"model":"claude-opus-5-6","id":"m1","content":[{"type":"text","text":"fake {\"type\":\"tool_use\"} \"assistant\""}],"diagnostics":null}}
+{"type":"assistant","message":{"model":"claude-opus-5-6","id":"m1","content":[{"type":"tool_use","id":"t","name":"Bash","input":{"command":"ls"}}],"diagnostics":null}}
+{"type":"assistant","message":{"model":"claude-opus-5-6","id":"m2","content":[{"type":"tool_use","id":"t","name":"Bash","input":{"x":{"type":"tool_use"}}},{"type":"tool_use","id":"t","name":"Bash","input":{"y":[1,{"a":"\u00e9 \\ \""}]}}],"diagnostics":{"cache_miss_reason":{"type":"model_changed"}}}}
+{"type":"assistant","message":{"model":"claude-opus-5-6","id":"m2","content":[{"type":"tool_use","id":"t","name":"Bash","input":{"z":1}}],"diagnostics":{"cache_miss_reason":{"type":"model_changed"}}}}
+{"type":"assistant","message":{"model":"<synthetic>","id":"s1","content":[{"type":"text","text":"API error"}]}}
+{"type":"assistant","message":{"model":"claude-opus-5-6","id":"m3","content":[],"diagnostics":{"cache_miss_reason":null}}}
+{broken "assistant"
+{"type":"assistant","message":{"model":"claude-opus-5-6","id":"m4","content":[{"type":"tool_use","id":"t","name":"Bash","input":{}}]}}

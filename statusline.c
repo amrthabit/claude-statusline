@@ -28,6 +28,7 @@
 #include <unistd.h>
 #include <sys/statvfs.h>
 #include <sys/stat.h>
+#include <sys/mman.h>
 #include <sys/wait.h>
 
 /* ---------------------------------------------------------------- CONFIG -- */
@@ -83,7 +84,7 @@ static const char *HOME = "";
 /* Glyphs (Nerd Font v3), with plain-text fallbacks. Selected at runtime. */
 typedef struct {
     const char *cur, *model, *ctx, *t5h, *t7d,
-               *ram, *cpu, *disk, *io, *net, *bat, *sessions, *ssh, *shield, *shieldoff;
+               *ram, *cpu, *disk, *io, *net, *bat, *calls, *tools, *misses, *sessions, *ssh, *shield, *shieldoff;
 } Glyphs;
 static const Glyphs G_NERD = {
     .cur      = "",              /* (no icon)      */
@@ -97,6 +98,9 @@ static const Glyphs G_NERD = {
     .io       = u8"",      /* fa exchange    */
     .net      = u8"\U000F0200",  /* md ethernet    */
     .bat      = "",              /* chosen by level, see bat_glyph */
+    .calls    = u8"\U000F06A9",  /* md robot       */
+    .tools    = u8"\U000F05B7",  /* md wrench      */
+    .misses   = u8"\U000F0A39",  /* md database-remove */
     .sessions = u8"\U000F000E",  /* md account-multiple */
     .ssh      = u8"\U000F018D",  /* md console         */
     .shield   = u8"\U000F0498",  /* md shield      */
@@ -106,6 +110,7 @@ static const Glyphs G_PLAIN = {
     .cur = "D", .model = "M", .ctx = "ctx",
     .t5h = "5h", .t7d = "7d", .ram = "RAM", .cpu = "CPU",
     .disk = "DSK", .io = "IO", .net = "NET", .bat = "BAT",
+    .calls = "CALL", .tools = "TOOL", .misses = "MISS",
     .sessions = "SES", .ssh = "SSH", .shield = "SSHD", .shieldoff = "NOSSHD",
 };
 static const Glyphs *G = &G_NERD;
@@ -917,6 +922,12 @@ static void state_file(const char *root, char *dst, size_t cap) {
  * cost a stat() on every render forever otherwise, so this opportunistically
  * unlinks them while it's already paying for the scan.                     */
 #define STALE_CLEANUP_AGE (300.0)
+/* .../claude-statusline-state-X.dat -> .../claude-statusline-calls-X.dat */
+static void calls_path(const char *sfile, char *dst, size_t cap) {
+    snprintf(dst, cap, "%s", sfile);
+    char *p = strstr(dst, "/claude-statusline-state-");
+    if (p) memcpy(p + 19, "calls", 5);
+}
 static int count_active_sessions(const char *dir, const char *self_path) {
     DIR *d = opendir(dir);
     if (!d) return 1;
@@ -935,7 +946,12 @@ static int count_active_sessions(const char *dir, const char *self_path) {
         if (stat(full, &st) != 0) continue;
         double age = now - (double)st.st_mtime;
         if (age < ACTIVE_SESSION_WINDOW) count++;
-        else if (age > STALE_CLEANUP_AGE) unlink(full);
+        else if (age > STALE_CLEANUP_AGE) {
+            char calls[600];
+            calls_path(full, calls, sizeof calls);
+            unlink(full);
+            unlink(calls);
+        }
     }
     closedir(d);
     return count + 1;
@@ -1299,6 +1315,79 @@ static size_t read_stdin_raw(void) {
     return len;
 }
 
+/* LABEL: call-counts. Model calls, tool calls and cache misses this session,
+ * from the transcript. Only bytes past the saved offset are read, whole lines
+ * only, so a steady render costs one fstat. One call spans several lines (one
+ * per content block) sharing a message id. A miss is the API's own
+ * diagnostics.cache_miss_reason. Subagents write their own files: not counted. */
+#define CALLS_CHUNK (32L << 20)   /* per render; a huge resume catches up over a few */
+typedef struct { long long off; int calls, tools, misses; char last[80]; } Calls;
+
+static void calls_line(Calls *k, const char *line) {
+    char s[80];
+    if (!strstr(line, "\"assistant\"") || !jskip(line, 0)) return;
+    if (!jstr(jget(line, "type"), s, sizeof s) || strcmp(s, "assistant")) return;
+    const char *msg = jget(line, "message");
+    if (jstr(jget(msg, "model"), s, sizeof s) && !strcmp(s, "<synthetic>")) return;
+    if (jstr(jget(msg, "id"), s, sizeof s) && strcmp(s, k->last)) {
+        memcpy(k->last, s, sizeof s);
+        k->calls++;
+        const char *why = jget(jget(msg, "diagnostics"), "cache_miss_reason");
+        if (why && *why == '{') k->misses++;
+    }
+    const char *p = jget(msg, "content");
+    if (!p || *p != '[') return;
+    for (p = jws(p + 1); *p == '{'; p = jws(p + 1)) {
+        if (jstr(jget(p, "type"), s, sizeof s) && !strcmp(s, "tool_use")) k->tools++;
+        p = jskip(p, 0);
+        if (!p || *(p = jws(p)) != ',') return;
+    }
+}
+
+static bool calls_count(const char *root, const char *sfile, Calls *k) {
+    char path[1024], cpath[600], tmp[640], buf[256];
+    memset(k, 0, sizeof *k);
+    if (!jstr(jget(root, "transcript_path"), path, sizeof path)) return false;
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) return false;
+    struct stat st;
+    if (fstat(fd, &st) != 0) { close(fd); return false; }
+    calls_path(sfile, cpath, sizeof cpath);
+    if (rdfirst(cpath, buf, sizeof buf) <= 0 ||
+        sscanf(buf, "%lld %d %d %d %79s", &k->off, &k->calls, &k->tools, &k->misses, k->last) < 4 ||
+        k->off > st.st_size)                 /* transcript rewritten: recount */
+        memset(k, 0, sizeof *k);
+    long long from = k->off, base = from & ~4095LL, end = st.st_size;
+    if (end - from > CALLS_CHUNK) end = from + CALLS_CHUNK;
+    if (end > from) {
+        size_t len = (size_t)(end - base);
+        char *m = mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, base);
+        if (m != MAP_FAILED) {
+            char *p = m + (from - base), *nl;
+            while ((nl = memchr(p, '\n', (size_t)(m + len - p)))) {
+                *nl = 0;
+                calls_line(k, p);
+                p = nl + 1;
+            }
+            k->off = base + (p - m);
+            munmap(m, len);
+        }
+    }
+    close(fd);
+    if (k->off != from) {
+        int n = snprintf(buf, sizeof buf, "%lld %d %d %d %s\n", k->off, k->calls, k->tools, k->misses, k->last);
+        snprintf(tmp, sizeof tmp, "%s.tmp", cpath);
+        unlink(tmp);
+        fd = open(tmp, O_CREAT | O_EXCL | O_WRONLY, 0600);
+        if (fd >= 0) {
+            bool ok = write(fd, buf, (size_t)n) == n;
+            close(fd);
+            if (ok) rename(tmp, cpath); else unlink(tmp);
+        }
+    }
+    return k->calls > 0;
+}
+
 /* usage segment: N%<reset>, % colored by use_color, reset dim, no space. */
 /* LABEL: usage-runway. The weekly/5-hour limits only reach the statusline, never hooks: leave them in tmpfs
  * (claude-usage.txt: "<node> <used%> <reset epoch>" per line) for the prompt-context hook, which tells Claude
@@ -1519,13 +1608,23 @@ int main(void) {
         sb_raw(&mid, " %s", seg.buf);
     }
 
+    char sfile[600];
+    state_file(root, sfile, sizeof sfile);
+    Calls k;                                 /* LABEL: call-counts */
+    if (calls_count(root, sfile, &k)) {
+        const char *sp = NERD ? "" : " ";
+        sb_raw(&mid, " \033]8;;session:%d-model-calls,%d-tool-calls,%d-cache-misses\033\\",
+               k.calls, k.tools, k.misses);
+        sb_c(&mid, DIM, "%d%s%s %d%s%s %d%s%s", k.calls, sp, G->calls,
+             k.tools, sp, G->tools, k.misses, sp, G->misses);
+        sb_raw(&mid, "\033]8;;\033\\");
+    }
+
     /* --- services (optional, opt-in via services.conf) --- */
     SB svc = {0};
     services_segment(&svc);
 
     /* --- system metrics --- */
-    char sfile[600];
-    state_file(root, sfile, sizeof sfile);
     State rates;
     state_load(sfile, &rates);
     bool recomputed = rate_metrics(&rates);
