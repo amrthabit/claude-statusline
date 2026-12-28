@@ -1,3 +1,11 @@
+ifeq ($(shell uname -s),Darwin)
+# macOS: no static libc to link against, and Apple's ld spells --gc-sections
+# as -dead_strip. Battery and disk IO come from IOKit (LABEL: macos-port).
+CC      = cc
+CFLAGS  = -O2 -Wall -Wextra -std=c11 -ffunction-sections -fdata-sections
+LDFLAGS += -Wl,-dead_strip
+LDLIBS  = -lm -framework IOKit -framework CoreFoundation
+else
 # musl's process init is ~10us vs glibc's ~430us - a measurable win on a
 # binary spawned every second. Byte-for-byte parity verified (make test).
 # Falls back to gcc when musl-tools isn't installed.
@@ -9,6 +17,7 @@ LDFLAGS += -Wl,--gc-sections
 STATIC  = -static
 LDFLAGS += $(STATIC)
 LDLIBS  = -lm
+endif
 
 statusline-bin: statusline.c
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ statusline.c $(LDLIBS)

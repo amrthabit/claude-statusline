@@ -42,6 +42,16 @@ API-key billing still work: the missing segments just disappear.
 - A Nerd Font (v3) **Mono** variant for glyphs (the regular variant overflows its cell by up to 39% on some icons), or `CLAUDE_STATUSLINE_NERD=0` for plain text; see [docs/fonts.md](docs/fonts.md) for the recommended font and a Windows Terminal example
 - `make test` also needs `python3` and `bash`
 
+### macOS
+
+`make` detects Darwin and builds with the system `cc` (Xcode command line tools): dynamic, since macOS has no
+static libc, and linked to IOKit for battery and disk IO. The same segments come from sysctl, Mach host
+statistics and IOKit instead of `/proc` and `/sys`; RAM matches Activity Monitor's "Memory Used". Not on macOS:
+CPU temperature (no public sensor API on Apple Silicon) and the SSH ctrl+click toggle (`scripts/ssh-toggle` is
+Linux-only). State goes to `~/.claude/cache`, since macOS has no per-user tmpfs. `make test` passes byte for byte.
+For the glyphs, `brew install --cask font-jetbrains-mono-nerd-font`, then pick "JetBrainsMono Nerd Font Mono"
+in the terminal's profile.
+
 ## Build & deploy
 
 ```
@@ -70,6 +80,7 @@ Environment toggles:
 - `CLAUDE_STATUSLINE_BATTERY=0`: hide the battery segment (for desktops/VMs with a phantom/synthetic ACPI battery)
 - `CLAUDE_STATUSLINE_SERVICES=<path>`: path to the optional [services segment](docs/services.md) config (default: `services.conf` next to the binary)
 - `CLAUDE_STATUSLINE_PROFILE=<path>`: path to the optional [profile accent](docs/profile.md) config (default: `profile.conf` next to the binary)
+- `CLAUDE_STATUSLINE_HOST=<name>`: a short name in place of the hostname (`user@mac`); without it, a trailing `.local` is dropped
 
 ## Local preview + profiling
 

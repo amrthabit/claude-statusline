@@ -30,6 +30,23 @@
 #include <sys/stat.h>
 #include <sys/mman.h>
 #include <sys/wait.h>
+#ifdef __APPLE__   /* LABEL: macos-port - sysctl, Mach and IOKit stand in for /proc and /sys */
+#include <sys/sysctl.h>
+#include <sys/socketvar.h>
+#include <mach/mach.h>
+#include <mach-o/dyld.h>
+#include <libproc.h>
+#include <net/if.h>
+#include <net/if_dl.h>
+#include <net/route.h>
+#include <netinet/in_pcb.h>
+#include <netinet/tcp_var.h>
+#include <netinet/tcp_fsm.h>
+#include <CoreFoundation/CoreFoundation.h>
+#include <IOKit/IOKitLib.h>
+#include <IOKit/ps/IOPowerSources.h>
+#include <IOKit/ps/IOPSKeys.h>
+#endif
 
 /* ---------------------------------------------------------------- CONFIG -- */
 /* Color thresholds (percent). >=WARN -> amber, >=BAD -> red, else grey.     */
@@ -226,14 +243,22 @@ static void gbs(double n, char *dst, size_t cap) { snprintf(dst, cap, "%.1fG", n
 
 /* "user@host", env + gethostname() only - no getpwuid/NSS, keeps the static
  * binary's "no NSS/DNS" property intact. Absent env or a failed syscall
- * just drops the segment.                                                   */
+ * just drops the segment. CLAUDE_STATUSLINE_HOST replaces the host part (a
+ * short nickname); otherwise the mDNS ".local" macOS appends is dropped.   */
 static bool get_user_host(char *dst, size_t cap) {
     const char *user = getenv("USER");
     if (!user || !user[0]) user = getenv("LOGNAME");
     if (!user || !user[0]) return false;
     char host[256];
-    if (gethostname(host, sizeof host) != 0) return false;
-    host[sizeof host - 1] = 0;
+    const char *nick = getenv("CLAUDE_STATUSLINE_HOST");
+    if (nick && nick[0]) {
+        snprintf(host, sizeof host, "%s", nick);
+    } else {
+        if (gethostname(host, sizeof host) != 0) return false;
+        host[sizeof host - 1] = 0;
+        size_t hl = strlen(host);
+        if (hl > 6 && !strcmp(host + hl - 6, ".local")) host[hl - 6] = 0;
+    }
     snprintf(dst, cap, "%s@%s", user, host);
     return true;
 }
@@ -242,7 +267,9 @@ static bool get_user_host(char *dst, size_t cap) {
  * snprintf truncation here is by design: pathological >250-char path parts
  * get clipped for display rather than overflowing.                          */
 #pragma GCC diagnostic push
+#ifndef __clang__   /* clang has no such warning group, and warns about the name */
 #pragma GCC diagnostic ignored "-Wformat-truncation"
+#endif
 static void shorten(const char *path, char *dst, size_t cap) {
     if (!path || !*path) { dst[0] = 0; return; }
     char p[1024];
@@ -505,6 +532,177 @@ static bool jnum(const char *v, double *out) {
     return true;
 }
 
+/* --------------------------------------------------------------- macOS ---- */
+/* LABEL: macos-port. No /proc or /sys: the same numbers come from sysctl,
+ * Mach host statistics and IOKit. Each Linux reader below hands off here
+ * first under __APPLE__, so the Linux path is unchanged. CPU temperature has
+ * no public API on Apple Silicon, so that segment just doesn't show.       */
+#ifdef __APPLE__
+/* the TCP table netstat reads, unprivileged; v4 and v6 in one list */
+static int mac_ssh_in(bool *open, char *from, size_t cap) {
+    static char b[1 << 18];
+    size_t len = sizeof b;
+    if (sysctlbyname("net.inet.tcp.pcblist", b, &len, NULL, 0) != 0) return 0;
+    int n = 0;
+    const struct xinpgen *g = (const struct xinpgen *)b;
+    for (g = (const void *)((const char *)g + g->xig_len);
+         (const char *)g + sizeof(struct xtcpcb) <= b + len;
+         g = (const void *)((const char *)g + g->xig_len)) {
+        const struct xtcpcb *x = (const struct xtcpcb *)g;
+        const struct inpcb *ip = &x->xt_inp;
+        if (ntohs(ip->inp_lport) != 22) continue;
+        *open |= x->xt_tp.t_state == TCPS_LISTEN;
+        if (x->xt_tp.t_state != TCPS_ESTABLISHED) continue;
+        n++;
+        char a[INET6_ADDRSTRLEN] = "";
+        if (ip->inp_vflag & INP_IPV4) inet_ntop(AF_INET, &ip->inp_faddr, a, sizeof a);
+        else                          inet_ntop(AF_INET6, &ip->in6p_faddr, a, sizeof a);
+        size_t l = strlen(from);
+        snprintf(from + l, cap - l, "%s%s", l ? "," : "", a);
+    }
+    return n;
+}
+static int mac_claude_pid(void) {
+    int p = (int)getppid();
+    char name[64] = "";
+    struct proc_bsdinfo bi;
+    if (proc_name(p, name, sizeof name) > 0 &&
+        (!strcmp(name, "sh") || !strcmp(name, "bash") || !strcmp(name, "dash")) &&
+        proc_pidinfo(p, PROC_PIDTBSDINFO, 0, &bi, sizeof bi) == (int)sizeof bi)
+        p = (int)bi.pbi_ppid;
+    return p;
+}
+/* bat memo: "IOPS" = has an internal battery, "-" = none (a desktop) */
+static bool mac_battery(char *bat, size_t batcap, int *pct, bool *charging) {
+    if (!strcmp(bat, "-")) return false;
+    bool ok = false;
+    CFTypeRef info = IOPSCopyPowerSourcesInfo();
+    CFArrayRef list = info ? IOPSCopyPowerSourcesList(info) : NULL;
+    for (CFIndex i = 0; list && !ok && i < CFArrayGetCount(list); i++) {
+        CFDictionaryRef d = IOPSGetPowerSourceDescription(info, CFArrayGetValueAtIndex(list, i));
+        CFStringRef type = d ? CFDictionaryGetValue(d, CFSTR(kIOPSTypeKey)) : NULL;
+        if (!type || CFStringCompare(type, CFSTR(kIOPSInternalBatteryType), 0) != kCFCompareEqualTo)
+            continue;
+        CFNumberRef cur = CFDictionaryGetValue(d, CFSTR(kIOPSCurrentCapacityKey));
+        CFNumberRef max = CFDictionaryGetValue(d, CFSTR(kIOPSMaxCapacityKey));
+        int c = 0, m = 0;
+        if (!cur || !max || !CFNumberGetValue(cur, kCFNumberIntType, &c) ||
+            !CFNumberGetValue(max, kCFNumberIntType, &m) || m <= 0)
+            continue;
+        *pct = c * 100 / m;
+        /* "Full" on Linux = charged on AC; held at a limit ("not charging") is neither */
+        CFBooleanRef chg  = CFDictionaryGetValue(d, CFSTR(kIOPSIsChargingKey));
+        CFBooleanRef full = CFDictionaryGetValue(d, CFSTR(kIOPSIsChargedKey));
+        *charging = (chg && CFBooleanGetValue(chg)) || (full && CFBooleanGetValue(full));
+        ok = true;
+    }
+    if (list) CFRelease(list);
+    if (info) CFRelease(info);
+    if (info) snprintf(bat, batcap, "%s", ok ? "IOPS" : "-");
+    return ok;
+}
+/* Activity Monitor's "Memory Used": app memory + wired + compressed */
+static bool mac_mem(double *used_pct, double *avail_bytes) {
+    uint64_t total = 0;
+    size_t sz = sizeof total;
+    vm_size_t page = 0;
+    vm_statistics64_data_t vm;
+    mach_msg_type_number_t cnt = HOST_VM_INFO64_COUNT;
+    mach_port_t host = mach_host_self();
+    if (sysctlbyname("hw.memsize", &total, &sz, NULL, 0) != 0 || !total ||
+        host_page_size(host, &page) != KERN_SUCCESS ||
+        host_statistics64(host, HOST_VM_INFO64, (host_info64_t)&vm, &cnt) != KERN_SUCCESS)
+        return false;
+    double used = ((double)vm.internal_page_count - (double)vm.purgeable_count +
+                   (double)vm.wire_count + (double)vm.compressor_page_count) * (double)page;
+    if (used > (double)total) used = (double)total;
+    *used_pct = used / (double)total * 100.0;
+    *avail_bytes = (double)total - used;
+    return true;
+}
+static bool mac_cpu_snapshot(long long *total, long long *idle) {
+    host_cpu_load_info_data_t c;
+    mach_msg_type_number_t cnt = HOST_CPU_LOAD_INFO_COUNT;
+    if (host_statistics(mach_host_self(), HOST_CPU_LOAD_INFO, (host_info_t)&c, &cnt) != KERN_SUCCESS)
+        return false;
+    *idle = c.cpu_ticks[CPU_STATE_IDLE];
+    *total = 0;
+    for (int i = 0; i < CPU_STATE_MAX; i++) *total += c.cpu_ticks[i];
+    return true;
+}
+/* loopback, VPN tunnels and bridges carry traffic already counted on en* */
+static bool mac_skip_iface(const char *name) {
+    return !strncmp(name, "lo", 2) || !strncmp(name, "utun", 4) ||
+           !strncmp(name, "bridge", 6) || !strncmp(name, "gif", 3) || !strncmp(name, "stf", 3);
+}
+/* NET_RT_IFLIST2 carries 64-bit byte counters (getifaddrs' wrap at 4 GiB) */
+static bool mac_net_snapshot(long long *rx, long long *tx) {
+    static char b[1 << 17];
+    int mib[6] = { CTL_NET, PF_ROUTE, 0, 0, NET_RT_IFLIST2, 0 };
+    size_t len = sizeof b;
+    if (sysctl(mib, 6, b, &len, NULL, 0) != 0) return false;
+    *rx = *tx = 0;
+    for (const char *p = b; p + sizeof(struct if_msghdr) <= b + len; ) {
+        const struct if_msghdr *m = (const struct if_msghdr *)p;
+        if (!m->ifm_msglen) break;
+        if (m->ifm_type == RTM_IFINFO2) {
+            const struct if_msghdr2 *m2 = (const struct if_msghdr2 *)p;
+            const struct sockaddr_dl *dl = (const struct sockaddr_dl *)(m2 + 1);
+            char name[IFNAMSIZ + 1] = "";
+            memcpy(name, dl->sdl_data, dl->sdl_nlen < IFNAMSIZ ? dl->sdl_nlen : IFNAMSIZ);
+            if (!mac_skip_iface(name)) {
+                *rx += (long long)m2->ifm_data.ifi_ibytes;
+                *tx += (long long)m2->ifm_data.ifi_obytes;
+            }
+        }
+        p += m->ifm_msglen;
+    }
+    return true;
+}
+static long long cf_i64(CFDictionaryRef d, const char *key) {
+    CFStringRef k = CFStringCreateWithCString(NULL, key, kCFStringEncodingASCII);
+    CFNumberRef n = k ? CFDictionaryGetValue(d, k) : NULL;
+    long long v = 0;
+    if (n && CFGetTypeID(n) == CFNumberGetTypeID()) CFNumberGetValue(n, kCFNumberSInt64Type, &v);
+    if (k) CFRelease(k);
+    return v;
+}
+/* per-disk byte counters, the ones iostat and Activity Monitor read */
+static bool mac_io_snapshot(long long *rd, long long *wr) {
+    io_iterator_t it;
+    if (IOServiceGetMatchingServices(MACH_PORT_NULL, IOServiceMatching("IOBlockStorageDriver"), &it) != KERN_SUCCESS)
+        return false;
+    *rd = *wr = 0;
+    io_registry_entry_t e;
+    while ((e = IOIteratorNext(it))) {
+        CFTypeRef st = IORegistryEntryCreateCFProperty(e, CFSTR("Statistics"), kCFAllocatorDefault, 0);
+        if (st && CFGetTypeID(st) == CFDictionaryGetTypeID()) {
+            *rd += cf_i64(st, "Bytes (Read)");
+            *wr += cf_i64(st, "Bytes (Write)");
+        }
+        if (st) CFRelease(st);
+        IOObjectRelease(e);
+    }
+    IOObjectRelease(it);
+    return true;
+}
+#endif
+
+/* this binary's path, for the config files that sit next to it */
+static ssize_t self_exe(char *exe, size_t cap) {
+#ifdef __APPLE__
+    char raw[1024];
+    uint32_t sz = sizeof raw;
+    if (_NSGetExecutablePath(raw, &sz) != 0 || !realpath(raw, exe)) return -1;
+    (void)cap;   /* realpath writes at most PATH_MAX (1024 here), callers pass 1024 */
+    return (ssize_t)strlen(exe);
+#else
+    ssize_t r = readlink("/proc/self/exe", exe, cap - 1);
+    if (r > 0) exe[r] = 0;
+    return r;
+#endif
+}
+
 /* --------------------------------------------------------- /proc, /sys ---- */
 /* Raw-syscall file readers: open/read/close into a caller buffer, no stdio.
  * Each stdio FILE costs a malloc (mmap/brk churn + page faults) plus extra
@@ -536,6 +734,9 @@ static int rdfirst(const char *path, char *buf, size_t cap) { /* one read() */
  * tunnels, scp and rsync count too; a multiplexed connection counts once.
  * *open is set when port 22 is listening (state 0A): ssh is allowed.       */
 static int ssh_in_count(bool *open, char *from, size_t cap) {
+#ifdef __APPLE__
+    return mac_ssh_in(open, from, cap);
+#endif
     static const char *files[] = { "/proc/net/tcp", "/proc/net/tcp6" };
     static char b[1 << 18];
     int n = 0;
@@ -574,6 +775,9 @@ static void utc_link(SB *s, time_t tt) {
 /* Claude's pid, the number in its cbus box: our parent, or the shell's
  * parent if Claude ran us through sh -c.                                  */
 static int claude_pid(void) {
+#ifdef __APPLE__
+    return mac_claude_pid();
+#endif
     int p = (int)getppid();
     char path[40], b[256];
     snprintf(path, sizeof path, "/proc/%d/comm", p);
@@ -619,6 +823,9 @@ static bool read_battery(char *bat, size_t batcap, int *pct, bool *charging) {
      * battery node that reads a static charge with status "Unknown"). */
     const char *be = getenv("CLAUDE_STATUSLINE_BATTERY");
     if (be && !strcmp(be, "0")) return false;
+#ifdef __APPLE__
+    return mac_battery(bat, batcap, pct, charging);
+#endif
     if (!strcmp(bat, "-")) return false;
     if (bat[0]) {
         snprintf(path, sizeof path, "/sys/class/power_supply/%s/capacity", bat);
@@ -663,6 +870,11 @@ have:;
  * no such sensor - the segment just doesn't show a temp).                   */
 static bool read_cpu_temp(char *zone, size_t zonecap, double *celsius) {
     char path[64], buf[32];
+#ifdef __APPLE__
+    snprintf(zone, zonecap, "-");
+    (void)celsius;
+    return false;
+#endif
     if (!strcmp(zone, "-")) return false;
     if (zone[0]) {
         snprintf(path, sizeof path, "/sys/class/thermal/%s/temp", zone);
@@ -700,6 +912,9 @@ have:;
 }
 
 static bool read_mem(double *used_pct, double *avail_bytes) {
+#ifdef __APPLE__
+    return mac_mem(used_pct, avail_bytes);
+#endif
     char buf[4096];   /* whole meminfo fits; needed lines are at the top */
     if (rdfirst("/proc/meminfo", buf, sizeof buf) <= 0) return false;
     long long total = 0, avail = 0;
@@ -714,6 +929,9 @@ static bool read_mem(double *used_pct, double *avail_bytes) {
 }
 
 static bool read_cpu_snapshot(long long *total, long long *idle) {
+#ifdef __APPLE__
+    return mac_cpu_snapshot(total, idle);
+#endif
     char buf[1024];   /* only need line 1; strtoll stops at "\ncpu0" anyway */
     if (rdfirst("/proc/stat", buf, sizeof buf) <= 0) return false;
     if (strncmp(buf, "cpu", 3) != 0) return false;
@@ -738,6 +956,9 @@ static bool skip_iface(const char *name) {
 }
 
 static bool read_net_snapshot(long long *rx, long long *tx) {
+#ifdef __APPLE__
+    return mac_net_snapshot(rx, tx);
+#endif
     char buf[16384];   /* fits dozens of interfaces */
     if (rdfile("/proc/net/dev", buf, sizeof buf) <= 0) return false;
     int lineno = 0;
@@ -793,6 +1014,9 @@ static bool is_whole_disk(const char *name) {
 }
 
 static bool read_io_snapshot(long long *rd, long long *wr) {
+#ifdef __APPLE__
+    return mac_io_snapshot(rd, wr);
+#endif
     char buf[16384];
     if (rdfile("/proc/diskstats", buf, sizeof buf) <= 0) return false;
     *rd = *wr = 0;
@@ -841,10 +1065,15 @@ static bool read_disk(double *pct, double *avail_bytes) {
 }
 
 static double loadavg_pct(void) {
+#ifdef __APPLE__
+    double one;
+    if (getloadavg(&one, 1) != 1) return NAN;
+#else
     char buf[128], *end;
     if (rdfirst("/proc/loadavg", buf, sizeof buf) <= 0) return NAN;
     double one = strtod(buf, &end);
     if (end == buf) return NAN;
+#endif
     long n = sysconf(_SC_NPROCESSORS_ONLN);
     if (n < 1) n = 1;
     return one / (double)n * 100.0;
@@ -1123,9 +1352,7 @@ static int load_services(Svc *out, int maxn) {
         snprintf(path, sizeof path, "%s", env);
     } else {
         char exe[1024];
-        ssize_t r = readlink("/proc/self/exe", exe, sizeof exe - 1);
-        if (r <= 0) return 0;
-        exe[r] = 0;
+        if (self_exe(exe, sizeof exe) <= 0) return 0;
         char *slash = strrchr(exe, '/');
         if (!slash) return 0;
         *slash = 0;
@@ -1469,9 +1696,7 @@ static const char *load_accent(void) {
         snprintf(path, sizeof path, "%s", env);
     } else {
         char exe[1024];
-        ssize_t r = readlink("/proc/self/exe", exe, sizeof exe - 1);
-        if (r <= 0) return DIM;
-        exe[r] = 0;
+        if (self_exe(exe, sizeof exe) <= 0) return DIM;
         char *slash = strrchr(exe, '/');
         if (!slash) return DIM;
         *slash = 0;

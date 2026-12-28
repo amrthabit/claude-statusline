@@ -25,16 +25,21 @@ normalize() {
   sed -E "s/[0-9]{2}:[0-9]{2}(:[0-9]{2}|Z)/T/g; s/[0-9]+°C/N°C/g; s/[0-9]+(${ESC}\[0m)\$/N\1/"
 }
 
+# the state dir, picked as state_dir() picks it (macOS has neither tmpfs, so ~/.claude/cache)
+SD="${XDG_RUNTIME_DIR:-}"
+{ [ -n "$SD" ] && [ -w "$SD" ]; } || SD=/dev/shm
+[ -w "$SD" ] || SD="$HOME/.claude/cache"
+
 # LABEL: usage-runway: the cases carry made-up limits; keep the real claude-usage.txt the hook reads
-U="${XDG_RUNTIME_DIR:-/dev/shm}/claude-usage.txt"; cp -p "$U" "$U.parity" 2>/dev/null || true
+U="$SD/claude-usage.txt"; cp -p "$U" "$U.parity" 2>/dev/null || true
 trap 'if [ -f "$U.parity" ]; then mv -f "$U.parity" "$U"; else rm -f "$U"; fi' EXIT
 python3 test/gen_inputs.py test/inputs >/dev/null
 
 # cold state for every case, both formats
-rm -f "${XDG_RUNTIME_DIR:-/dev/shm}"/claude-statusline-calls-parity-*.dat
+rm -f "$SD"/claude-statusline-calls-parity-*.dat
 rm -f ~/.claude/cache/statusline-state-parity-*.json ~/.claude/cache/statusline-state-default.json \
-      "${XDG_RUNTIME_DIR:-/dev/shm}"/claude-statusline-state-parity-*.dat \
-      "${XDG_RUNTIME_DIR:-/dev/shm}"/claude-statusline-state-default.dat \
+      "$SD"/claude-statusline-state-parity-*.dat \
+      "$SD"/claude-statusline-state-default.dat \
       /dev/shm/claude-statusline-state-parity-*.dat /dev/shm/claude-statusline-state-default.dat
 
 for f in test/inputs/*.json; do
@@ -43,13 +48,13 @@ for f in test/inputs/*.json; do
   for try in 1 2 3; do
   # run back-to-back to minimize clock skew; delete state between so BOTH are cold
   rm -f ~/.claude/cache/statusline-state-parity-*.json ~/.claude/cache/statusline-state-default.json \
-      "${XDG_RUNTIME_DIR:-/dev/shm}"/claude-statusline-state-parity-*.dat \
-      "${XDG_RUNTIME_DIR:-/dev/shm}"/claude-statusline-state-default.dat \
+      "$SD"/claude-statusline-state-parity-*.dat \
+      "$SD"/claude-statusline-state-default.dat \
       /dev/shm/claude-statusline-state-parity-*.dat /dev/shm/claude-statusline-state-default.dat
   out_py=$($PY < "$f")
   rm -f ~/.claude/cache/statusline-state-parity-*.json ~/.claude/cache/statusline-state-default.json \
-      "${XDG_RUNTIME_DIR:-/dev/shm}"/claude-statusline-state-parity-*.dat \
-      "${XDG_RUNTIME_DIR:-/dev/shm}"/claude-statusline-state-default.dat \
+      "$SD"/claude-statusline-state-parity-*.dat \
+      "$SD"/claude-statusline-state-default.dat \
       /dev/shm/claude-statusline-state-parity-*.dat /dev/shm/claude-statusline-state-default.dat
   out_c=$($BIN < "$f")
   norm_py=$(printf '%s' "$out_py" | normalize)
@@ -68,7 +73,7 @@ for f in test/inputs/*.json; do
 done
 
 rm -f ~/.claude/cache/statusline-state-parity-*.json ~/.claude/cache/statusline-state-default.json \
-      "${XDG_RUNTIME_DIR:-/dev/shm}"/claude-statusline-state-parity-*.dat \
-      "${XDG_RUNTIME_DIR:-/dev/shm}"/claude-statusline-state-default.dat \
+      "$SD"/claude-statusline-state-parity-*.dat \
+      "$SD"/claude-statusline-state-default.dat \
       /dev/shm/claude-statusline-state-parity-*.dat /dev/shm/claude-statusline-state-default.dat
 exit $FAIL
