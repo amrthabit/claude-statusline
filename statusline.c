@@ -572,9 +572,10 @@ static int mac_claude_pid(void) {
         p = (int)bi.pbi_ppid;
     return p;
 }
-/* bat memo: "IOPS" = has an internal battery, "-" = none (a desktop) */
+/* bat memo: "IOPS" = battery seen last render. Never memoized as "-" here:
+ * IOPS can answer with an empty list for a moment (seen at session start),
+ * and a "-" would hide the battery for the whole session.                 */
 static bool mac_battery(char *bat, size_t batcap, int *pct, bool *charging) {
-    if (!strcmp(bat, "-")) return false;
     bool ok = false;
     CFTypeRef info = IOPSCopyPowerSourcesInfo();
     CFArrayRef list = info ? IOPSCopyPowerSourcesList(info) : NULL;
@@ -598,7 +599,7 @@ static bool mac_battery(char *bat, size_t batcap, int *pct, bool *charging) {
     }
     if (list) CFRelease(list);
     if (info) CFRelease(info);
-    if (info) snprintf(bat, batcap, "%s", ok ? "IOPS" : "-");
+    snprintf(bat, batcap, "%s", ok ? "IOPS" : "");
     return ok;
 }
 /* Activity Monitor's "Memory Used": app memory + wired + compressed */
