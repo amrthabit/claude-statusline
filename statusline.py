@@ -161,14 +161,20 @@ def human_tok(n):
 EFFORT_ABBR = {"low": "lo", "medium": "md", "high": "hi", "xhigh": "xh", "max": "mx"}
 
 def get_user_host():
-    """"user@host", env + gethostname() only - no pwd/NSS lookups."""
+    """"user@host", env + gethostname() only - no pwd/NSS lookups.
+    CLAUDE_STATUSLINE_HOST replaces the host part (a short nickname);
+    otherwise the mDNS ".local" macOS appends is dropped."""
     user = os.environ.get("USER") or os.environ.get("LOGNAME")
     if not user:
         return None
-    try:
-        host = socket.gethostname()
-    except OSError:
-        return None
+    host = os.environ.get("CLAUDE_STATUSLINE_HOST")
+    if not host:
+        try:
+            host = socket.gethostname()
+        except OSError:
+            return None
+        if len(host) > 6 and host.endswith(".local"):
+            host = host[:-6]
     return f"{user}@{host}"
 
 def shorten(path, maxlen=30):
@@ -711,6 +717,113 @@ def local_ip():
             return s.getsockname()[0]
     except OSError:
         return ""
+
+# ---------------------------------------------------------------- macOS ----
+# LABEL: macos-port. No /proc or /sys: the reference asks the stock tools
+# (vm_stat, netstat, ioreg, pmset, ps) for the same kernel counters the C
+# port reads from sysctl, Mach and IOKit directly, and the readers above are
+# swapped for these. CPU temperature has no public API on Apple Silicon.
+if sys.platform == "darwin":
+    import subprocess
+
+    def _out(*argv):
+        try:
+            return subprocess.run(argv, capture_output=True, text=True, timeout=2).stdout
+        except (OSError, subprocess.SubprocessError):
+            return ""
+
+    def read_battery():
+        if os.environ.get("CLAUDE_STATUSLINE_BATTERY", "1") == "0":
+            return None, None
+        m = re.search(r"InternalBattery\S*\s.*?(\d+)%;\s*([^;]+);", _out("pmset", "-g", "batt"))
+        if not m:
+            return None, None
+        # "Full" on Linux = charged on AC; held at a limit ("not charging") is neither
+        return int(m.group(1)), m.group(2).strip() in ("charging", "charged", "finishing charge")
+
+    def read_cpu_temp():
+        return None
+
+    def read_mem():
+        # Activity Monitor's "Memory Used": app memory + wired + compressed
+        vm = _out("vm_stat")
+        page = re.search(r"page size of (\d+)", vm)
+        try:
+            total = int(_out("sysctl", "-n", "hw.memsize"))
+        except ValueError:
+            return None, None
+        if not page or not total:
+            return None, None
+        def pages(label):
+            m = re.search(re.escape(label) + r":\s+(\d+)", vm)
+            return int(m.group(1)) if m else 0
+        used = (pages("Anonymous pages") - pages("Pages purgeable") + pages("Pages wired down")
+                + pages("Pages occupied by compressor")) * int(page.group(1))
+        used = min(used, total)
+        return used / total * 100.0, total - used
+
+    def read_cpu_snapshot():
+        try:
+            import ctypes
+            libc = ctypes.CDLL(None)
+            ticks = (ctypes.c_uint * 4)()            # user system idle nice
+            n = ctypes.c_uint(4)
+            if libc.host_statistics(libc.mach_host_self(), 3, ticks, ctypes.byref(n)):  # HOST_CPU_LOAD_INFO
+                return None
+            return sum(ticks), ticks[2]
+        except (OSError, AttributeError):
+            return None
+
+    def read_net_snapshot():
+        # loopback, VPN tunnels and bridges carry traffic already counted on en*
+        rows = _out("netstat", "-ibn").splitlines()[1:]
+        if not rows:
+            return None
+        rx = tx = 0
+        for line in rows:
+            p = line.split()
+            if len(p) < 8 or not p[2].startswith("<Link#"):
+                continue
+            if p[0].rstrip("*").startswith(("lo", "utun", "bridge", "gif", "stf")):
+                continue
+            rx += int(p[-5])                          # Ibytes (Opkts Oerrs Obytes Coll follow)
+            tx += int(p[-2])                          # Obytes
+        return rx, tx
+
+    def read_io_snapshot():
+        out = _out("ioreg", "-r", "-c", "IOBlockStorageDriver", "-k", "Statistics", "-w0")
+        if not out:
+            return None
+        rd = sum(map(int, re.findall(r'"Bytes \(Read\)"=(\d+)', out)))
+        wr = sum(map(int, re.findall(r'"Bytes \(Write\)"=(\d+)', out)))
+        return rd, wr
+
+    def loadavg_pct():
+        try:
+            return os.getloadavg()[0] / (os.cpu_count() or 1) * 100.0
+        except OSError:
+            return None
+
+    def ssh_in():
+        peers, listening = [], False
+        for line in _out("netstat", "-anp", "tcp").splitlines():
+            p = line.split()
+            if len(p) < 6 or not p[0].startswith("tcp") or not p[3].endswith(".22"):
+                continue
+            listening |= p[5] == "LISTEN"
+            if p[5] == "ESTABLISHED":
+                peers.append(p[4].rsplit(".", 1)[0])
+        return peers, listening
+
+    def claude_pid():
+        p = os.getppid()
+        try:
+            name, pp = _out("ps", "-o", "ucomm=,ppid=", "-p", str(p)).split()
+            if name in ("sh", "bash", "dash"):
+                p = int(pp)
+        except ValueError:
+            pass
+        return p
 
 def main():
     raw = sys.stdin.read()
