@@ -159,13 +159,13 @@ def compact_window(tok, pct, full):
     return step if step <= hi else math.floor(tok * 100.0 / pct / 10000.0 + 0.5) * 10000.0
 
 def human_tok(n):
-    """Token count -> compact decimal string (200000 -> "200K", 1000000 -> "1.0M")."""
+    """Token count -> compact decimal string (200000 -> "200K", 1000000 -> "1M", 1500000 -> "1.5M")."""
     n = float(n)
     for unit in ("", "K", "M"):
         if n < 1000 or unit == "M":
             if unit == "":
                 return f"{int(n)}"
-            if n < 10:
+            if n < 10 and n != int(n):
                 return f"{n:.1f}{unit}"
             return f"{int(round(n))}{unit}"
         n /= 1000.0
@@ -682,6 +682,7 @@ def services_segment():
 def ssh_in():
     # LABEL: ssh-in - (peer addresses connected to local port 22, is it listening)
     peers, listening = [], False
+    ignored = os.environ.get("CLAUDE_STATUSLINE_SSH_IGNORE", "").split(",")
     for path in ("/proc/net/tcp", "/proc/net/tcp6"):
         try:
             with open(path) as f:
@@ -696,7 +697,9 @@ def ssh_in():
                 h = r[2].split(":")[0]
                 raw = b"".join(int(h[i:i + 8], 16).to_bytes(4, sys.byteorder) for i in range(0, len(h), 8))
                 ip = socket.inet_ntop(socket.AF_INET if len(raw) == 4 else socket.AF_INET6, raw)
-                peers.append(ip.removeprefix("::ffff:"))
+                ip = ip.removeprefix("::ffff:")
+                if ip not in ignored:
+                    peers.append(ip)
     return peers, listening
 
 def utc_link(text):

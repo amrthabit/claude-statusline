@@ -68,6 +68,7 @@ Environment toggles:
 
 - `CLAUDE_STATUSLINE_NERD=0`: plain-text labels instead of Nerd Font glyphs
 - `CLAUDE_STATUSLINE_BATTERY=0`: hide the battery segment (for desktops/VMs with a phantom/synthetic ACPI battery)
+- `CLAUDE_STATUSLINE_SSH_IGNORE=<ip>[,<ip>...]`: addresses that do not count as an SSH connection (a host you always connect from)
 - `CLAUDE_STATUSLINE_SERVICES=<path>`: path to the optional [services segment](docs/services.md) config (default: `services.conf` next to the binary)
 - `CLAUDE_STATUSLINE_PROFILE=<path>`: path to the optional [profile accent](docs/profile.md) config (default: `profile.conf` next to the binary)
 

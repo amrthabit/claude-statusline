@@ -197,13 +197,14 @@ static void human(double n, char *dst, size_t cap) {
     else                       snprintf(dst, cap, "%.0f%s", n, UNITS[i]);
 }
 
-/* Token count -> compact decimal string (200000 -> "200K", 1000000 -> "1.0M"). */
+/* Token count -> compact decimal string (200000 -> "200K", 1000000 -> "1M", 1500000 -> "1.5M"). */
 static void human_tok(double n, char *dst, size_t cap) {
     static const char *UNITS[] = {"", "K", "M"};
     for (int i = 0; i < 3; i++) {
         if (n < 1000.0 || i == 2) {
             if (i == 0)           snprintf(dst, cap, "%ld", (long)n);
-            else if (n < 10.0)    snprintf(dst, cap, "%.1f%s", n, UNITS[i]);
+            else if (n < 10.0 && n != (double)(long)n)
+                                  snprintf(dst, cap, "%.1f%s", n, UNITS[i]);
             else                  snprintf(dst, cap, "%ld%s", iround(n), UNITS[i]);
             return;
         }
@@ -550,6 +551,19 @@ static int rdfirst(const char *path, char *buf, size_t cap) { /* one read() */
     buf[n] = 0;
     return (int)n;
 }
+/* CLAUDE_STATUSLINE_SSH_IGNORE=ip[,ip...]: peers that do not count as ssh-in
+ * (a host you always connect from).                                        */
+static bool ssh_ignored(const char *ip) {
+    const char *e = getenv("CLAUDE_STATUSLINE_SSH_IGNORE");
+    size_t len = strlen(ip);
+    while (e && *e) {
+        const char *end = strchr(e, ',');
+        size_t w = end ? (size_t)(end - e) : strlen(e);
+        if (w == len && !strncmp(e, ip, w)) return true;
+        e = end ? end + 1 : NULL;
+    }
+    return false;
+}
 /* LABEL: ssh-in - established connections to local port 22 (state 01), so
  * tunnels, scp and rsync count too; a multiplexed connection counts once.
  * *open is set when port 22 is listening (state 0A): ssh is allowed.       */
@@ -566,7 +580,6 @@ static int ssh_in_count(bool *open, char *from, size_t cap) {
                 port != 22) continue;
             *open |= state == 10;
             if (state != 1) continue;
-            n++;
             uint32_t a[4] = {0};
             size_t words = strlen(peer) / 8;
             for (size_t w = 0; w < words; w++) {
@@ -575,9 +588,11 @@ static int ssh_in_count(bool *open, char *from, size_t cap) {
                 a[w] = (uint32_t)strtoul(h, NULL, 16);
             }
             inet_ntop(words == 1 ? AF_INET : AF_INET6, a, ip, sizeof ip);
+            const char *shown = strncmp(ip, "::ffff:", 7) ? ip : ip + 7;
+            if (ssh_ignored(shown)) continue;
+            n++;
             size_t len = strlen(from);
-            snprintf(from + len, cap - len, "%s%s", len ? "," : "",
-                     strncmp(ip, "::ffff:", 7) ? ip : ip + 7);
+            snprintf(from + len, cap - len, "%s%s", len ? "," : "", shown);
         }
     }
     return n;
