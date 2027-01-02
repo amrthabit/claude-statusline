@@ -124,4 +124,14 @@ w("l_calls.json", {
     "model": {"display_name": "Opus 5.6"},
     "workspace": {"current_dir": "/home/amr", "project_dir": "/home/amr"},
 })
+
+# (m) the window the percent is counted against, next to a 1M context_window_size:
+# 500K set by hand, 400K on auto (Opus 5.6), too early to tell, the full window, a size off the 50K steps
+for name, tok, pct in (("m1_500k", 265711, 53), ("m2_400k", 120400, 30), ("m3_early", 20000, 5), ("m4_full", 265711, 27), ("m5_230k", 92000, 40)):
+    w(f"{name}.json", {
+        "session_id": f"parity-{name}",
+        "model": {"display_name": "Opus 5.6", "id": "claude-opus-5-6"},
+        "workspace": {"current_dir": "/home/amr", "project_dir": "/home/amr"},
+        "context_window": {"used_percentage": pct, "total_input_tokens": tok, "context_window_size": 1000000},
+    })
 print("inputs generated")

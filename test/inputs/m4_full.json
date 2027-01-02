@@ -1,0 +1,1 @@
+{"session_id": "parity-m4_full", "model": {"display_name": "Opus 5.6", "id": "claude-opus-5-6"}, "workspace": {"current_dir": "/home/amr", "project_dir": "/home/amr"}, "context_window": {"used_percentage": 27, "total_input_tokens": 265711, "context_window_size": 1000000}}

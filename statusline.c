@@ -523,6 +523,24 @@ static int rdfile(const char *path, char *buf, size_t cap) {  /* whole file */
     buf[len] = 0;
     return (int)len;
 }
+/* LABEL: compact-window - the window used_percentage is counted against.
+ * Since the Opus 5.6 release (Claude Code 2.1.354) auto-compact can run well
+ * below the model's window (5.6 on auto: 400K of 1M). used_percentage follows
+ * it, context_window_size stays 1M, so 53% of 500K read as "53%1.0M".
+ * No field carries the real window: derive it from tokens / percent. The
+ * percent is a whole number, so that gives a range: the model's window if it
+ * fits, 0 while the range is 50K or wider (not known yet, up to about 10%
+ * used), else the 50K step in it, else the nearest 10K.
+ * 265711 tokens at 53% -> 496.7K..506.1K -> 500K.                          */
+static double compact_window(double tok, double pct, double full) {
+    double lo = tok * 100.0 / (pct + 0.5);
+    double hi = pct < 1.0 ? INFINITY : tok * 100.0 / (pct - 0.5);
+    if (lo <= full && full <= hi) return full;
+    if (hi - lo >= 50000.0) return 0;
+    double step = ceil(lo / 50000.0) * 50000.0;
+    return step <= hi ? step : floor(tok * 100.0 / pct / 10000.0 + 0.5) * 10000.0;
+}
+
 static int rdfirst(const char *path, char *buf, size_t cap) { /* one read() */
     int fd = open(path, O_RDONLY);
     if (fd < 0) return -1;
@@ -1589,8 +1607,10 @@ int main(void) {
         sb_raw(&mid, " ");
         if (G->ctx[0]) sb_c(&mid, DIM, "%s", G->ctx);
         sb_c(&mid, pct_color(ctxv), "%ld%%", iround(ctxv));
-        double sizev;
-        if (jnum(jget(cw, "context_window_size"), &sizev)) {
+        double sizev, tokv;
+        if (!jnum(jget(cw, "context_window_size"), &sizev)) sizev = 0;
+        else if (jnum(jget(cw, "total_input_tokens"), &tokv)) sizev = compact_window(tokv, ctxv, sizev);
+        if (sizev > 0) {
             char sz[16];
             human_tok(sizev, sz, sizeof sz);
             sb_c(&mid, DIM, "%s", sz);

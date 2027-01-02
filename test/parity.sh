@@ -67,6 +67,12 @@ for f in test/inputs/*.json; do
   fi
 done
 
+# compact-window: percent and size as shown, colors stripped
+for want in m1_500k:53%500K m2_400k:30%400K m3_early:5% m4_full:27%1.0M m5_230k:40%230K; do
+  got=$($BIN < "test/inputs/${want%%:*}.json" | sed -E "s/${ESC}\[[0-9;]*m//g" | grep -oE '[0-9]+%([0-9.]+[KM])?' | head -1)
+  if [ "$got" == "${want#*:}" ]; then echo "PASS  $want"; else echo "FAIL  $want, got $got"; FAIL=1; fi
+done
+
 rm -f ~/.claude/cache/statusline-state-parity-*.json ~/.claude/cache/statusline-state-default.json \
       "${XDG_RUNTIME_DIR:-/dev/shm}"/claude-statusline-state-parity-*.dat \
       "${XDG_RUNTIME_DIR:-/dev/shm}"/claude-statusline-state-default.dat \

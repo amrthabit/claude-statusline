@@ -18,7 +18,7 @@ One statusline I can drop into any Claude Code install and get the same readout.
 
 - **Directories**: `user@host:` prefix, one `~`-shortened path, the part below the launch dir brighter; both paths when the current dir is outside it
 - **Profile accent**: optional per-`CLAUDE_CONFIG_DIR` color on the prefix, to tell concurrent instances apart
-- **Model + context**: active model name, reasoning-effort level, context-window usage % and max size (`18%200K`)
+- **Model + context**: active model name, reasoning-effort level, context-window usage % and the size it is counted against (`18%200K`). Since the Opus 5.6 release (Claude Code 2.1.354) that is the auto-compact window, not always the model's full 1M: `53%500K`, or 400K for Opus 5.6 on auto. No size is shown while it cannot be told yet (up to about 10% used)
 - **Plan usage**: 5h and 7d windows with reset countdowns (`20%4h9m`); subscribers only
 - **Session counts**: model calls, tool calls and prompt-cache misses, read incrementally from the transcript (subagents not included); hover names them
 - **Battery**: charge % with a level glyph, distinct while charging; time since full (`3h20m`), hidden while charging or after a partial recharge

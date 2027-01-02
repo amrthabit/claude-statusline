@@ -9,7 +9,7 @@ Segments:  launch/current dir | model ctx% 5h 7d | RAM CPU DISK IO NET
 Everything is configurable in the CONFIG block below.
 """
 import socket
-import sys, os, json, time, re, socket
+import sys, os, json, math, time, re, socket
 
 HOME = os.path.expanduser("~")
 CACHE_DIR = os.path.join(HOME, ".claude", "cache")
@@ -145,6 +145,18 @@ def human(n):
 
 def gb(n):
     return f"{n/1e9:.1f}G"
+
+def compact_window(tok, pct, full):
+    """LABEL: compact-window: the window used_percentage is counted against, 0 = not known yet.
+    Since the Opus 5.6 release (Claude Code 2.1.354) that is the auto-compact window, not context_window_size (C: compact_window)."""
+    lo = tok * 100.0 / (pct + 0.5)
+    hi = tok * 100.0 / (pct - 0.5) if pct >= 1 else math.inf
+    if lo <= full <= hi:
+        return full
+    if hi - lo >= 50000.0:
+        return 0
+    step = math.ceil(lo / 50000.0) * 50000.0
+    return step if step <= hi else math.floor(tok * 100.0 / pct / 10000.0 + 0.5) * 10000.0
 
 def human_tok(n):
     """Token count -> compact decimal string (200000 -> "200K", 1000000 -> "1.0M")."""
@@ -759,7 +771,10 @@ def main():
         if G["ctx"]:
             cstr = c(G["ctx"], DIM) + cstr
         size = dig(data, "context_window", "context_window_size")
-        if isinstance(size, (int, float)):
+        tok = dig(data, "context_window", "total_input_tokens")
+        if isinstance(size, (int, float)) and isinstance(tok, (int, float)):
+            size = compact_window(tok, ctx, size)
+        if isinstance(size, (int, float)) and size > 0:
             cstr += c(human_tok(size), DIM)
         mid.append(cstr)
 
